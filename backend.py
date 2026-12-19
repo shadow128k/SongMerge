@@ -11,6 +11,18 @@ import time
 import shutil
 import unicodedata
 from difflib import SequenceMatcher
+import subprocess
+
+# Stop black console windows flashing up whenever FFmpeg or another helper
+# program is started in the background (Windows only).
+if sys.platform == "win32":
+    _real_popen_init = subprocess.Popen.__init__
+
+    def _quiet_popen_init(self, *args, **kwargs):
+        kwargs["creationflags"] = kwargs.get("creationflags", 0) | 0x08000000
+        _real_popen_init(self, *args, **kwargs)
+
+    subprocess.Popen.__init__ = _quiet_popen_init
 
 try:
     import winsound
@@ -538,7 +550,14 @@ def run_conversion(config, progress_callback, log_callback, on_complete):
                 rs_path, ch_dir = job["rs_path"], job["ch_dir"]
                 label = os.path.basename(rs_path)
                 log_callback(f"\nSong {index}/{len(jobs)}: {label}")
-                progress_callback(index / len(jobs), f"Processing {index}/{len(jobs)}")
+                total = len(jobs)
+
+                def step(part, text, _i=index, _n=total):
+                    progress_callback(
+                        ((_i - 1) + part) / _n, f"Song {_i}/{_n}: {text}"
+                    )
+
+                step(0.0, "reading Rocksmith file")
                 try:
                     job_dir = os.path.join(work_dir, str(index))
                     os.makedirs(job_dir, exist_ok=True)
@@ -559,13 +578,21 @@ def run_conversion(config, progress_callback, log_callback, on_complete):
                     final_path = os.path.join(out_path, os.path.basename(feedpak_path))
                     output_base, output_ext = os.path.splitext(final_path)
                     review_path = output_base + " - Check timing" + output_ext
-                    # Overwrite applies to earlier runs, never to a song this
-                    # run has just written.
+                    # Two songs in one run can share a file name (for example the
+                    # same song from two games). Tell them apart by the Clone Hero
+                    # folder they came from rather than failing.
                     if final_path in successes or review_path in successes:
-                        raise FileExistsError(
-                            "Another song in this run already created "
-                            f"{os.path.basename(final_path)}."
-                        )
+                        label = re.sub(
+                            r'[<>:"/\\|?*]', "",
+                            os.path.basename(os.path.dirname(ch_dir)) or os.path.basename(ch_dir),
+                        ).strip()
+                        final_path = f"{output_base} ({label}){output_ext}"
+                        review_path = f"{output_base} ({label}) - Check timing{output_ext}"
+                        if final_path in successes or review_path in successes:
+                            raise FileExistsError(
+                                "Another song in this run already created "
+                                f"{os.path.basename(final_path)}."
+                            )
                     if not config.get("overwrite", False):
                         existing_outputs = [
                             path for path in (final_path, review_path)
@@ -578,26 +605,11 @@ def run_conversion(config, progress_callback, log_callback, on_complete):
                                 + "\n\nEnable Overwrite Existing Output Files or remove the existing file."
                             )
 
-                    drum_format = _read_ch_drum_format(ch_dir)
-                    if drum_format == "five" and not config.get("four_lane", True):
-                        ask_convert = config.get("drum_conversion_resolver")
-                        convert_drums = bool(
-                            ask_convert and ask_convert(ch_dir, rs_path)
-                        )
-                        if not convert_drums:
-                            shutil.copy2(feedpak_path, final_path)
-                            log_callback(
-                                "5-lane drum conversion declined; wrote the "
-                                "Rocksmith package without Clone Hero drums."
-                            )
-                            if config.get("overwrite", False) and os.path.exists(review_path):
-                                os.remove(review_path)
-                            successes.append(final_path)
-                            continue
-
+                    step(0.4, "matching Clone Hero drums")
                     merged_path = _merge_with_clonepack(
                         ch_dir, feedpak_path, final_path, config, log_callback
                     )
+                    step(1.0, "finished")
                     alternate_path = (
                         review_path if merged_path == final_path else final_path
                     )

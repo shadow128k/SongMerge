@@ -7,7 +7,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, scrolledtext
 import backend
 
-VERSION = "v0.1.22"
+VERSION = "v0.2.0"
 
 selected_rs_paths = []
 browse_display_text = ""
@@ -89,7 +89,6 @@ def start_conversion():
         "rs_path": rs_paths[0],
         "ch_path": ch_path,
         "out_path": out_path,
-        "four_lane": four_lane_var.get(),
         "stems": stems_var.get(),
         "normalize_audio": normalize_audio_var.get(),
         "include_vocals": include_vocals_var.get(),
@@ -99,7 +98,6 @@ def start_conversion():
         "nudge_ms": nudge_ms,
         "batch_mode": batch_mode_var.get() or len(rs_paths) > 1,
         "match_resolver": resolve_match_dialog,
-        "drum_conversion_resolver": resolve_drum_conversion_dialog,
     }
 
     status_label.config(text="Status: Running PSARC2FeedPak...")
@@ -118,11 +116,11 @@ def start_conversion():
         if success:
             root.after(0, lambda: status_label.config(text="Status: Done! Package compiled successfully."))
             root.after(0, lambda: update_fretboard(1.0))
-            root.after(0, lambda: messagebox.showinfo("Success", message))
+            root.after(0, lambda: log_message(message))
         else:
             root.after(0, lambda: status_label.config(text="Status: Failed"))
             root.after(0, lambda: update_fretboard(0.0))
-            root.after(0, lambda: messagebox.showerror("Error", message))
+            root.after(0, lambda: log_message(message))
 
     merge_button.config(state=tk.DISABLED)
 
@@ -190,27 +188,6 @@ def resolve_match_dialog(kind, metadata, candidates):
     root.after(0, show_dialog)
     completed.wait()
     return choice["path"]
-
-
-def resolve_drum_conversion_dialog(ch_dir, rs_path):
-    """Ask before converting a five-lane chart when auto-convert is off."""
-    completed = threading.Event()
-    choice = {"convert": False}
-    song_name = os.path.basename(ch_dir)
-
-    def show_dialog():
-        choice["convert"] = messagebox.askyesno(
-            "Convert Five-Lane Drums?",
-            f"{song_name} uses a five-lane drum chart.\n\n"
-            "Convert it to the four-lane Pro Drums layout?\n\n"
-            "Choose No to create the Rocksmith package without Clone Hero drums.",
-            parent=root,
-        )
-        completed.set()
-
-    root.after(0, show_dialog)
-    completed.wait()
-    return choice["convert"]
 
 
 def browse_rs_files():
@@ -296,9 +273,6 @@ nudge_entry = tk.Entry(alignment_frame, width=12, bg="#222222", fg="#ffffff", in
 nudge_entry.insert(0, "0")
 nudge_entry.grid(row=1, column=2, sticky="w", padx=(6, 0))
 
-four_lane_var = tk.BooleanVar(value=True)
-four_lane_chk = tk.Checkbutton(root, text="Convert 5-Lane Drums to 4-Lane", variable=four_lane_var, bg=BG_COLOR, fg=LABEL_FG, selectcolor="#222222", activebackground=BG_COLOR, activeforeground=LABEL_FG)
-four_lane_chk.pack(anchor="w", padx=20, pady=(8, 0))
 
 stems_var = tk.BooleanVar(value=True)
 stems_chk = tk.Checkbutton(root, text="Extract Audio Stems", variable=stems_var, bg=BG_COLOR, fg=LABEL_FG, selectcolor="#222222", activebackground=BG_COLOR, activeforeground=LABEL_FG)
@@ -341,8 +315,6 @@ def create_debossed_sparkle(parent):
     c.create_text(7, 7, text="✨", fill="#2a2735", font=("Arial", 9))
     return c
 
-create_debossed_sparkle(footer_frame).pack(side=tk.LEFT, padx=2)
 tk.Label(footer_frame, text=f"ShadoWare  •  {VERSION}", bg=BG_COLOR, fg="#777777", font=("Arial", 8)).pack(side=tk.LEFT, padx=5)
-create_debossed_sparkle(footer_frame).pack(side=tk.LEFT, padx=2)
 
 root.mainloop()

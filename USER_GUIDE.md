@@ -32,16 +32,9 @@ SongMerge matches songs by artist and title metadata. If more than one folder or
 
 ## Settings
 
-### Convert 5-Lane Drums to 4-Lane
+### Drums
 
-This is checked by default. A detected five-lane Guitar Hero drum chart is mapped to the four-lane Pro Drums layout automatically.
-
-If you uncheck it, SongMerge asks what to do when it finds a five-lane chart:
-
-- **Yes:** convert and merge the Expert drums.
-- **No:** write the Rocksmith FeedPak without Clone Hero drums.
-
-Already four-lane Pro Drums charts are merged as four-lane charts and do not trigger this prompt.
+Five-lane and four-lane Pro Drums charts are both handled automatically; there is nothing to choose.
 
 ### Manual offset and fine nudge
 
@@ -84,4 +77,4 @@ Review converted songs in FeedBack, especially songs with tempo or time-signatur
 
 - SongMerge merges Expert drums only.
 - Alignment can be unreliable on charts with weak audio matches or missing/incorrect meter and tempo maps.
-- The packaged app has been smoke-checked for startup, conversion, sequential matching, and multiple-match selection. Separate UI checks are still needed for overwrite prompts, manual offset/nudge entry, and declining the five-lane conversion prompt.
+- The packaged app has been smoke-checked for startup, conversion, sequential matching, and multiple-match selection. Separate UI checks are still needed for overwrite prompts, and manual offset/nudge entry.
