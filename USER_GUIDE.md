@@ -1,0 +1,87 @@
+# SongMerge User Guide
+
+SongMerge converts a Rocksmith PSARC into a FeedPak, then adds the drum chart from a matching Clone Hero song folder. The output keeps the Rocksmith audio, arrangements, timeline and metadata, and adds the Clone Hero drums.
+
+## Before you start
+
+- Have the Rocksmith `.psarc` file and its matching Clone Hero song folder available.
+- A Clone Hero folder normally contains `notes.mid` or `notes.chart`, plus `song.ini`. Its audio files are used when available to help with alignment.
+- For one song, choose the exact PSARC and exact Clone Hero folder. For a collection, choose the Rocksmith library and Clone Hero library folders and enable batch processing.
+- Keep the complete onedir `SongMerge` folder together when moving or sharing the app. Run `SongMerge.exe` from inside that folder; the executable needs its bundled `_internal` and `tools` folders.
+
+## Convert one song
+
+1. Under **Rocksmith PSARC File(s) or Library Folder**, click **Browse PSARC File(s)** and choose one PSARC.
+2. Under **Clone Hero Song Folder or Library Folder**, browse to the matching song folder.
+3. Choose an **Output Destination Folder**. The default is `Documents\SongMerge\Output`.
+4. Leave the alignment fields blank/zero for automatic alignment.
+5. Click **Merge Song(s)** and review the progress log and completion message.
+
+SongMerge writes one final `.feedpak` per processed song to the output folder. It does not leave a separate Rocksmith-only intermediate package there, and it does not add a `+ch` suffix. Clone Hero Expert drums are included; Clone Hero guitar, bass, keys and other arrangements are not imported.
+
+When SongMerge cannot establish a dependable automatic timing map—for example, the beat maps disagree strongly and no reliable whole-song guide fit is found—the filename ends in `- Check timing`. Review that song's drum alignment in FeedBack; the suffix flags timing uncertainty, not a percentage compatibility rating. Bass support may be unavailable on a song without causing this warning.
+
+## Convert a batch
+
+1. Choose a Rocksmith folder containing PSARC files.
+2. Choose a Clone Hero library folder containing song subfolders.
+3. Check **Process matching songs sequentially**.
+4. Choose the output folder and click **Merge Song(s)**.
+
+SongMerge matches songs by artist and title metadata. If more than one folder or PSARC matches, it asks you to choose. The displayed percentage is only a name match; it does not indicate audio alignment quality or drum-chart accuracy. Songs that fail or cannot be matched are reported, while batch processing continues where possible.
+
+## Settings
+
+### Convert 5-Lane Drums to 4-Lane
+
+This is checked by default. A detected five-lane Guitar Hero drum chart is mapped to the four-lane Pro Drums layout automatically.
+
+If you uncheck it, SongMerge asks what to do when it finds a five-lane chart:
+
+- **Yes:** convert and merge the Expert drums.
+- **No:** write the Rocksmith FeedPak without Clone Hero drums.
+
+Already four-lane Pro Drums charts are merged as four-lane charts and do not trigger this prompt.
+
+### Manual offset and fine nudge
+
+- **Manual offset ms** overrides automatic alignment. Leave it blank to use automatic alignment.
+- **Fine nudge ms** is added to the automatic alignment or manual offset.
+- Positive values move Clone Hero notes later; negative values move them earlier.
+- In batch mode, these values apply to every song in the batch.
+
+A constant offset can correct a song that is uniformly early or late. If the drums gradually drift across the song, the timing map or tempo/meter interpretation is likely the issue; a constant offset will not fix that drift.
+
+### Audio and output options
+
+- **Extract Audio Stems** is checked by default and includes Rocksmith audio in the package.
+- **Normalize Audio Loudness (-16 LUFS, -1 dBTP)** is checked by default. Uncheck it to keep the source loudness.
+- **Overwrite Existing Output Files** is off by default. If an output name already exists, the conversion stops for that song. Check this option to replace it.
+
+## Vocals in FeedBack
+
+**Include Vocal Notation When Available** is checked by default. SongMerge prefers pitched vocal events from the Rocksmith package and falls back to pitched notes in a Clone Hero MIDI chart. Clone Hero vocal notes and lyrics are shifted onto the Rocksmith song timeline. When Clone Hero supplies the fallback pitches, SongMerge uses the matching aligned Clone Hero lyrics and writes the `vocal_pitch.json` sidecar used by karaoke visualizations. Uncheck the option to omit a generated Vocals notation arrangement; existing Rocksmith content and lyric text remain in the package. SongMerge packages the vocal data; it does not install FeedBack plugins.
+
+To sing along in FeedBack, open the song in the player and choose **Karaoke Highway** under **Visualization & quality**. The visualization shows lyric syllables and pitch targets during vocal phrases. The Vocals entry may appear blank in FeedBack's Song Editor: that editor does not expose a standard note-editing lane for this notation-only vocal arrangement. A blank editor lane does not mean the FeedPak lacks vocals. If Karaoke Highway shows lyrics but no pitch targets, check that the selected FeedPak includes pitched vocal events and that the vocal visualization is active.
+
+## Alignment notes
+
+SongMerge estimates alignment from the chart timing and available song evidence, including lyrics and audio. It also uses corresponding Rocksmith Lead/Bass guides when both guide comparisons agree with sufficient confidence. For each Expert drum merge, a final fine-grid snap uses the local Rocksmith beat timeline, even when Bass matching is unavailable. Bass matches can support timing before that final snap. Not every chart has usable or unambiguous alignment evidence.
+
+Review converted songs in FeedBack, especially songs with tempo or time-signature changes. The audio and guide comparisons are timing aids; they are not a guarantee that every drum note is correct. Manual offset/nudge controls can help with a uniform shift, but they cannot repair section-by-section drift.
+
+## Troubleshooting
+
+- **No matching song found:** check that the Clone Hero folder has a chart file and that `song.ini` artist/title fields match the PSARC.
+- **Several matches appear:** choose the chart folder that represents the intended version. A 2x kick chart is a separate version; the name-match score does not rank its timing accuracy.
+- **Output already exists:** enable overwrite or select a different output folder.
+- **The drums are uniformly early or late:** use a small manual offset or fine nudge and inspect the result.
+- **The drums drift more as the song progresses:** this is not a simple offset problem. The song's beat/tempo map needs review.
+- **The Vocals arrangement is listed but appears blank in Song Editor:** this is expected for the notation-only vocal arrangement; use Karaoke Highway in the player to view lyrics and pitch targets.
+- **Karaoke Highway shows lyrics but no pitch targets:** confirm that the selected FeedPak includes pitched vocal events and that Karaoke Highway is the active visualization.
+
+## Current limits
+
+- SongMerge merges Expert drums only.
+- Alignment can be unreliable on charts with weak audio matches or missing/incorrect meter and tempo maps.
+- The packaged app has been smoke-checked for startup, conversion, sequential matching, and multiple-match selection. Separate UI checks are still needed for overwrite prompts, manual offset/nudge entry, and declining the five-lane conversion prompt.

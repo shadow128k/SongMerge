@@ -1,0 +1,13 @@
+altgraph==0.17.5
+cffi==2.1.1
+construct==2.10.70
+cryptography==50.0.2
+numpy==2.5.5
+packaging==26.3
+pefile==2024.8.26
+pycparser==3.12
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.10
+pywin32-ctypes==0.2.3
+PyYAML==6.0.3
+setuptools==84.2.1

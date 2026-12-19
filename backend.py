@@ -1,0 +1,633 @@
+
+"""SongMerge backend: convert Rocksmith and merge Clone Hero Expert drums."""
+
+import os
+import re
+import sys
+import threading
+import traceback
+import tempfile
+import time
+import shutil
+import unicodedata
+from difflib import SequenceMatcher
+
+try:
+    import winsound
+except ImportError:
+    winsound = None
+
+
+_conversion_lock = threading.Lock()
+
+
+def _match_normalize(value):
+    # Drop Latin accents only; other scripts' combining marks change the letter.
+    value = unicodedata.normalize("NFKD", value or "")
+    value = re.sub(r"[\u0300-\u036f]", "", value)
+    value = unicodedata.normalize("NFC", value).casefold().replace("&", "and")
+    return re.sub(r"\s+", " ", re.sub(r"[^\w\s]|_", " ", value)).strip()
+
+
+def _metadata_score(artist_a, title_a, artist_b, title_b):
+    """Conservative artist/title similarity for song-folder matching."""
+    a_artist, b_artist = _match_normalize(artist_a), _match_normalize(artist_b)
+    a_title, b_title = _match_normalize(title_a), _match_normalize(title_b)
+    if not a_title or not b_title:
+        return 0.0
+    title_score = SequenceMatcher(None, a_title, b_title).ratio()
+    artist_score = SequenceMatcher(None, a_artist, b_artist).ratio()
+    combined = SequenceMatcher(
+        None, f"{a_artist} {a_title}".strip(),
+        f"{b_artist} {b_title}".strip(),
+    ).ratio()
+    if title_score >= 0.92 and (artist_score >= 0.72 or not a_artist or not b_artist):
+        return max(combined, 0.92)
+    if title_score >= 0.72 and artist_score >= 0.72 and combined >= 0.82:
+        return combined
+    return 0.0
+
+
+def _read_psarc_songs(psarc_path):
+    """Artist/title of every song in a PSARC, without decoding audio."""
+    _prepare_psarc2feedpak_import()
+    from construct import BytesInteger, GreedyRange, Struct
+    from psarc2feedpak import psarc as psarc_reader
+    from psarc2feedpak.crypto import decrypt_toc
+
+    with open(psarc_path, "rb") as source:
+        header = psarc_reader._HEADER.parse_stream(source)
+        toc = source.read(header.toc_size - 32)
+        if header.flags & 4:
+            toc = decrypt_toc(toc)
+        parsed = Struct(
+            "entries" / psarc_reader._ENTRY[header.n_entries],
+            "zlengths" / GreedyRange(BytesInteger(2)),
+        ).parse(toc)
+        zlengths = list(parsed.zlengths)
+        songs = []
+        names = psarc_reader._read_entry(
+            source, parsed.entries[0], zlengths
+        ).decode(errors="replace").replace("\\", "/").splitlines()
+        for index, name in enumerate(names):
+            if "/manifests/" not in f"/{name}" or not name.lower().endswith(".json"):
+                continue
+            import json
+            manifest = json.loads(psarc_reader._read_entry(
+                source, parsed.entries[index + 1], zlengths
+            ).decode("utf-8", errors="replace"))
+            for entry in manifest.get("Entries", {}).values():
+                attrs = entry.get("Attributes") or {}
+                title = attrs.get("SongName")
+                artist = attrs.get("ArtistName")
+                if title:
+                    song = {"artist": artist or "", "title": title}
+                    if song not in songs:
+                        songs.append(song)
+    return songs
+
+
+def _read_psarc_metadata(psarc_path):
+    """The first song's artist/title, or None."""
+    songs = _read_psarc_songs(psarc_path)
+    return songs[0] if songs else None
+
+
+def _find_ch_song_folders(root):
+    """Yield Clone Hero song folders below a selected song or library root."""
+    if not os.path.isdir(root):
+        return
+    for directory, subdirs, filenames in os.walk(root):
+        names = {name.lower() for name in filenames}
+        if "notes.mid" in names or "notes.chart" in names:
+            yield directory
+            subdirs[:] = []
+
+
+def _prepare_clonepack_import():
+    """Locate the bundled clonepack package."""
+    import clonepack_stage
+    clonepack_stage.prepare_clonepack(_resource_directories())
+
+
+def _parse_ch_chart(song_dir):
+    """Read a Clone Hero song's chart with clonepack (MIDI first, then .chart)."""
+    _prepare_clonepack_import()
+    from clonepack import chart as chart_reader
+    from clonepack import ini as ini_reader
+    from clonepack import mid as mid_reader
+
+    def find(*names):
+        for name in names:
+            path = os.path.join(song_dir, name)
+            if os.path.isfile(path):
+                return path
+        return None
+
+    ini_path = find("song.ini", "Song.ini")
+    ini = ini_reader.parse(ini_path) if ini_path else {}
+    mid_path = find("notes.mid", "Notes.mid")
+    chart_path = find("notes.chart", "Notes.chart")
+    five_hint = str(ini.get("five_lane_drums", "")).lower() in ("true", "1", "yes", "on")
+    pro_hint = str(ini.get("pro_drums", "")).lower() in ("true", "1", "yes", "on")
+    parsed = None
+    if mid_path:
+        try:
+            parsed = mid_reader.parse(mid_path, five_lane=five_hint and not pro_hint)
+        except Exception:
+            if not chart_path:
+                raise
+    if parsed is None and chart_path:
+        parsed = chart_reader.parse(chart_path)
+    return ini, parsed
+
+
+def _read_ch_metadata(song_dir):
+    ini, parsed = _parse_ch_chart(song_dir)
+    artist = ini.get("artist", "").strip().strip('"')
+    title = (ini.get("name") or ini.get("title") or "").strip().strip('"')
+    if artist and title:
+        return {"artist": artist, "title": title}
+    # .chart [Song] keys are capitalised ("Name", "Artist").
+    meta = {str(key).lower(): value
+            for key, value in (parsed or {}).get("song_meta", {}).items()}
+    return {
+        "artist": artist or str(meta.get("artist") or "").strip(),
+        "title": title or str(meta.get("name") or meta.get("title") or "").strip(),
+    }
+
+
+def _read_ch_drum_format(song_dir):
+    """Return the chart's drum layout (``five`` or ``pro``)."""
+    _, parsed = _parse_ch_chart(song_dir)
+    return (parsed or {}).get("drum_format")
+
+
+def _song_selector(ch_dir):
+    """Pick the Clone Hero chart's song out of a multi-song PSARC."""
+    def select(songs):
+        wanted = _read_ch_metadata(ch_dir)
+        scored = [(_metadata_score(wanted["artist"], wanted["title"],
+                                   attrs.get("ArtistName", ""),
+                                   attrs.get("SongName", "")), key)
+                  for key, attrs in songs]
+        best = max(scored, default=(0.0, None))
+        return [best[1]] if best[0] else []
+    return select
+
+
+def _list_psarc_files(path):
+    if os.path.isfile(path):
+        return [path] if path.lower().endswith(".psarc") else []
+    if os.path.isdir(path):
+        return sorted(
+            os.path.join(directory, name)
+            for directory, _subdirs, files in os.walk(path)
+            for name in files if name.lower().endswith(".psarc")
+        )
+    return []
+
+
+def _choose_match(kind, metadata, matches, resolver):
+    if len(matches) == 1:
+        return matches[0]["path"]
+    if len(matches) > 1 and resolver:
+        return resolver(kind, metadata, matches)
+    return None
+
+
+def _build_conversion_jobs(rs_inputs, ch_root, batch_mode, resolver, log_callback):
+    """Resolve explicit pairs or metadata matches without converting archives."""
+    jobs, failures = [], []
+    ch_is_song = any(os.path.isfile(os.path.join(ch_root, name))
+                     for name in ("notes.mid", "notes.chart", "Notes.mid", "Notes.chart"))
+    rs_is_psarc = len(rs_inputs) == 1 and os.path.isfile(rs_inputs[0])
+
+    # An explicitly chosen PSARC and song folder is already an unambiguous pair.
+    if rs_is_psarc and ch_is_song and not batch_mode:
+        return [{"rs_path": rs_inputs[0], "ch_dir": ch_root}], failures
+
+    # A single Clone Hero chart folder plus a Rocksmith library is still a
+    # one-song job, even when sequential processing is enabled. Reverse-match
+    # that song to its PSARC instead of treating every other library PSARC as
+    # an unmatched batch failure.
+    if not rs_is_psarc and ch_is_song:
+        psarcs = [path for root in rs_inputs for path in _list_psarc_files(root)]
+        if not psarcs:
+            return [], [{"label": ch_root, "reason": "No PSARC files were found in the Rocksmith folder."}]
+        ch_meta = _read_ch_metadata(ch_root)
+        candidates = []
+        for psarc_path in psarcs:
+            try:
+                songs = _read_psarc_songs(psarc_path)
+            except Exception as exc:
+                log_callback(f"Skipped unreadable PSARC {psarc_path}: {exc}")
+                continue
+            scored = [(_metadata_score(ch_meta["artist"], ch_meta["title"],
+                                       song["artist"], song["title"]), song)
+                      for song in songs]
+            score, rs_meta = max(scored, key=lambda item: item[0], default=(0.0, None))
+            if score:
+                candidates.append({"path": psarc_path, "artist": rs_meta["artist"],
+                                   "title": rs_meta["title"], "score": score})
+        candidates.sort(key=lambda item: (-item["score"], item["path"].lower()))
+        selected = _choose_match("Rocksmith PSARC", ch_meta, candidates, resolver)
+        if selected:
+            jobs.append({"rs_path": selected, "ch_dir": ch_root})
+        else:
+            failures.append({"label": f"{ch_meta['artist']} — {ch_meta['title']}",
+                             "reason": "No unique Rocksmith PSARC match was selected.",
+                             "candidates": candidates})
+        return jobs, failures
+
+    if not batch_mode and rs_is_psarc:
+        rs_meta = _read_psarc_metadata(rs_inputs[0])
+        if not rs_meta:
+            return [], [{"label": os.path.basename(rs_inputs[0]),
+                         "reason": "Song artist/title metadata was not found in the PSARC."}]
+        ch_dirs = list(_find_ch_song_folders(ch_root))
+        if ch_is_song:
+            ch_dirs = [ch_root]
+        candidates = []
+        for ch_dir in ch_dirs:
+            try:
+                ch_meta = _read_ch_metadata(ch_dir)
+            except Exception as exc:
+                log_callback(f"Skipped unreadable chart {ch_dir}: {exc}")
+                continue
+            score = _metadata_score(rs_meta.get("artist", ""), rs_meta.get("title", ""),
+                                    ch_meta["artist"], ch_meta["title"])
+            if score:
+                candidates.append({"path": ch_dir, "artist": ch_meta["artist"],
+                                   "title": ch_meta["title"], "score": score})
+        candidates.sort(key=lambda item: (-item["score"], item["path"].lower()))
+        selected = _choose_match("Clone Hero song folder", rs_meta or {}, candidates, resolver)
+        if selected:
+            jobs.append({"rs_path": rs_inputs[0], "ch_dir": selected})
+        else:
+            label = f"{rs_meta.get('artist', '')} — {rs_meta.get('title', os.path.basename(rs_inputs[0]))}"
+            failures.append({"label": label, "reason": "No unique Clone Hero match was selected.",
+                             "candidates": candidates})
+        return jobs, failures
+
+    if not batch_mode:
+        return [], [{"label": "Input selection", "reason":
+                     "Choose a PSARC and its song folder, or enable batch matching for library folders."}]
+
+    ch_dirs = list(_find_ch_song_folders(ch_root))
+    if not ch_dirs:
+        return [], [{"label": ch_root, "reason": "No Clone Hero songs were found in this folder."}]
+    ch_records = []
+    for ch_dir in ch_dirs:
+        try:
+            meta = _read_ch_metadata(ch_dir)
+        except Exception as exc:
+            failures.append({"label": ch_dir, "reason": f"Unreadable chart: {exc}"})
+            continue
+        if meta.get("title"):
+            ch_records.append((ch_dir, meta))
+
+    skipped = 0
+    for rs_input in rs_inputs:
+        psarcs = _list_psarc_files(rs_input)
+        if not psarcs:
+            failures.append({"label": rs_input, "reason": "No PSARC files were found."})
+            continue
+        for psarc_path in psarcs:
+            try:
+                songs = _read_psarc_songs(psarc_path)
+                if not songs:
+                    failures.append({"label": os.path.basename(psarc_path),
+                                     "reason": "Song artist/title metadata was not found."})
+                    continue
+                for rs_meta in songs:
+                    candidates = []
+                    for ch_dir, ch_meta in ch_records:
+                        score = _metadata_score(rs_meta["artist"], rs_meta["title"],
+                                                ch_meta["artist"], ch_meta["title"])
+                        if score:
+                            candidates.append({"path": ch_dir, "artist": ch_meta["artist"],
+                                               "title": ch_meta["title"], "score": score})
+                    candidates.sort(key=lambda item: (-item["score"], item["path"].lower()))
+                    if not candidates and len(songs) > 1:
+                        skipped += 1  # most of a bundle has no chart
+                        continue
+                    selected = _choose_match("Clone Hero song folder", rs_meta,
+                                             candidates, resolver)
+                    if selected:
+                        jobs.append({"rs_path": psarc_path, "ch_dir": selected})
+                    else:
+                        failures.append({"label": f"{rs_meta['artist']} — {rs_meta['title']}",
+                                         "reason": ("No Clone Hero match found." if not candidates
+                                                    else "Ambiguous match was not selected."),
+                                         "candidates": candidates})
+            except Exception as exc:
+                failures.append({"label": os.path.basename(psarc_path), "reason": str(exc)})
+
+    if skipped:
+        log_callback(f"Skipped {skipped} bundled song(s) with no Clone Hero chart.")
+    log_callback(f"Matched {len(jobs)} song pair(s); {len(failures)} unmatched or ambiguous.")
+    return jobs, failures
+
+
+def _beep(success):
+    if winsound is None:
+        return
+
+    try:
+        winsound.MessageBeep(
+            winsound.MB_ICONINFORMATION if success
+            else winsound.MB_ICONEXCLAMATION
+        )
+    except Exception:
+        pass
+
+
+def _app_directory():
+    return os.path.dirname(os.path.abspath(
+        sys.executable if getattr(sys, "frozen", False) else __file__
+    ))
+
+
+def _resource_directories():
+    directories = []
+
+    if getattr(sys, "_MEIPASS", None):
+        directories.append(sys._MEIPASS)
+
+    directories.append(_app_directory())
+
+    return directories
+
+
+def _prepare_psarc2feedpak_import():
+    """Locate PSARC2FeedPak and register the external audio tools."""
+
+    checked = []
+
+    for base in _resource_directories():
+        candidates = [
+            base,
+            os.path.join(base, "psarc2feedpak-main"),
+        ]
+
+        for path in candidates:
+            package_root = os.path.abspath(path)
+
+            if package_root not in checked:
+                checked.append(package_root)
+
+            package_dir = os.path.join(package_root, "psarc2feedpak")
+
+            if os.path.isdir(package_dir):
+                if package_root not in sys.path:
+                    sys.path.insert(0, package_root)
+
+                tools_dir = os.path.join(base, "tools")
+                vgmstream_dir = os.path.join(tools_dir, "vgmstream")
+
+                from psarc2feedpak import audio
+
+                original_find = getattr(audio.find, "_songmerge_original_find", audio.find)
+
+                def find_bundled_tool(name, extra_dirs=()):
+                    candidates = [
+                        os.path.join(vgmstream_dir, name + ".exe"),
+                        os.path.join(tools_dir, name + ".exe"),
+                    ]
+
+                    for candidate in candidates:
+                        if os.path.isfile(candidate):
+                            return candidate
+
+                    return original_find(name, extra_dirs)
+
+                find_bundled_tool._songmerge_original_find = original_find
+                audio.find = find_bundled_tool
+                return
+
+    raise ModuleNotFoundError(
+        "Could not locate the bundled psarc2feedpak package.\n"
+        "Locations checked:\n" + "\n".join(checked)
+    )
+
+def _prepare_ffmpeg():
+    """Make the bundled FFmpeg executable available to the merge."""
+
+    for base in _resource_directories():
+        tools_dir = os.path.join(base, "tools")
+        ffmpeg_path = os.path.join(tools_dir, "ffmpeg.exe")
+
+        if os.path.isfile(ffmpeg_path):
+            os.environ["PATH"] = (
+                tools_dir + os.pathsep + os.environ.get("PATH", "")
+            )
+            return ffmpeg_path
+
+    raise FileNotFoundError(
+        "Could not locate tools\\ffmpeg.exe."
+    )
+
+
+def _archive_previous_output(out_path, log_callback):
+    """Move everything already in the output folder (subfolders included) into
+    an Archive folder one level up, so each run starts with an empty output
+    folder and earlier results stay available for comparison."""
+    try:
+        names = os.listdir(out_path)
+    except OSError:
+        return
+    if not names:
+        return
+    parent = os.path.dirname(os.path.abspath(out_path))
+    archive_dir = os.path.join(parent, "Archive", time.strftime("%Y-%m-%d %H-%M-%S"))
+    os.makedirs(archive_dir, exist_ok=True)
+    moved = 0
+    for name in names:
+        try:
+            shutil.move(os.path.join(out_path, name), os.path.join(archive_dir, name))
+            moved += 1
+        except Exception as exc:
+            log_callback(f"Could not archive {name}: {exc}")
+    log_callback(f"Archived {moved} earlier item(s) from the output folder to: {archive_dir}")
+
+
+def _merge_with_clonepack(ch_dir, feedpak_path, output_path, config, log_callback):
+    """SongMerge's own merge, built on clonepack."""
+
+    if not os.path.isdir(ch_dir):
+        raise FileNotFoundError(f"Clone Hero folder not found:\n{ch_dir}")
+    if os.path.exists(output_path) and not config.get("overwrite", False):
+        raise FileExistsError(
+            "The final output already exists:\n"
+            f"{output_path}\n\n"
+            "Enable Overwrite Existing Output Files or remove the existing file."
+        )
+    import clonepack_stage
+    import songmerge_core
+    clonepack_stage.prepare_clonepack(_resource_directories())
+    ffmpeg_path = _prepare_ffmpeg()
+
+    log_callback("Starting Clone Hero merge (clonepack)...")
+    log_callback(f"Clone Hero folder: {ch_dir}")
+    log_callback(f"Rocksmith package: {feedpak_path}")
+    result = songmerge_core.merge(
+        ch_dir, feedpak_path, output_path, ffmpeg_path, log_callback,
+        manual_offset_ms=config.get("manual_offset_ms"),
+        nudge_ms=config.get("nudge_ms", 0.0),
+    )
+    log_callback(f"Created merged package: {result}")
+    return result
+
+
+def run_conversion(config, progress_callback, log_callback, on_complete):
+    if not _conversion_lock.acquire(blocking=False):
+        on_complete(False, "A conversion is already running.")
+        return
+
+    try:
+        raw_rs_inputs = config.get("rs_paths") or config.get("rs_path", "")
+        if isinstance(raw_rs_inputs, (list, tuple)):
+            rs_inputs = [str(path).strip().strip('"').strip("'")
+                         for path in raw_rs_inputs if str(path).strip()]
+        else:
+            rs_inputs = [line.strip().strip('"').strip("'")
+                         for line in str(raw_rs_inputs).splitlines() if line.strip()]
+        rs_inputs = [os.path.abspath(os.path.expanduser(path)) for path in rs_inputs]
+        ch_path = os.path.abspath(os.path.expanduser(config.get("ch_path", "")))
+        out_path = os.path.abspath(os.path.expanduser(config["out_path"]))
+        batch_mode = bool(config.get("batch_mode", False))
+
+        if not rs_inputs or any(not os.path.exists(path) for path in rs_inputs):
+            raise FileNotFoundError("Select an existing Rocksmith PSARC file or library folder.")
+        if not ch_path or not os.path.isdir(ch_path):
+            raise FileNotFoundError("Select a Clone Hero song folder or library folder.")
+
+        os.makedirs(out_path, exist_ok=True)
+        if config.get("archive_previous", True):
+            _archive_previous_output(out_path, log_callback)
+        log_callback("Preparing Rocksmith and Clone Hero song matches...")
+        log_callback(f"Rocksmith input: {', '.join(rs_inputs)}")
+        log_callback(f"Clone Hero input: {ch_path}")
+        log_callback(f"Output folder: {out_path}")
+
+        _prepare_psarc2feedpak_import()
+        jobs, matching_failures = _build_conversion_jobs(
+            rs_inputs, ch_path, batch_mode,
+            config.get("match_resolver"), log_callback,
+        )
+        if not jobs:
+            reasons = "\n".join(
+                f"{item['label']}: {item['reason']}" for item in matching_failures
+            ) or "No matching song pair was found."
+            raise ValueError(reasons)
+
+        from psarc2feedpak.convert import convert, ConversionError
+        from psarc2feedpak.settings import Options
+
+        conversion_options = Options(
+            include_audio=bool(config.get("stems", True)),
+            normalize_audio=bool(config.get("normalize_audio", True)),
+        )
+        successes = []
+        failures = list(matching_failures)
+
+        # Each source package is temporary; only final merged FeedPaks remain.
+        with tempfile.TemporaryDirectory(prefix="songmerge-") as work_dir:
+            for index, job in enumerate(jobs, 1):
+                rs_path, ch_dir = job["rs_path"], job["ch_dir"]
+                label = os.path.basename(rs_path)
+                log_callback(f"\nSong {index}/{len(jobs)}: {label}")
+                progress_callback(index / len(jobs), f"Processing {index}/{len(jobs)}")
+                try:
+                    job_dir = os.path.join(work_dir, str(index))
+                    os.makedirs(job_dir, exist_ok=True)
+                    written = convert(
+                        rs_path, out_dir=job_dir, options=conversion_options,
+                        select=_song_selector(ch_dir),
+                        log=log_callback,
+                    )
+                    if not written:
+                        raise ConversionError("PSARC conversion produced no FeedPak.")
+                    if len(written) != 1:
+                        raise ConversionError(
+                            f"This PSARC produced {len(written)} FeedPaks; select its songs individually."
+                        )
+                    feedpak_path = os.path.abspath(str(written[0]))
+                    if not os.path.isfile(feedpak_path):
+                        raise FileNotFoundError(f"Converted FeedPak not found: {feedpak_path}")
+                    final_path = os.path.join(out_path, os.path.basename(feedpak_path))
+                    output_base, output_ext = os.path.splitext(final_path)
+                    review_path = output_base + " - Check timing" + output_ext
+                    # Overwrite applies to earlier runs, never to a song this
+                    # run has just written.
+                    if final_path in successes or review_path in successes:
+                        raise FileExistsError(
+                            "Another song in this run already created "
+                            f"{os.path.basename(final_path)}."
+                        )
+                    if not config.get("overwrite", False):
+                        existing_outputs = [
+                            path for path in (final_path, review_path)
+                            if os.path.exists(path)
+                        ]
+                        if existing_outputs:
+                            raise FileExistsError(
+                                "Output already exists:\n"
+                                + "\n".join(existing_outputs)
+                                + "\n\nEnable Overwrite Existing Output Files or remove the existing file."
+                            )
+
+                    drum_format = _read_ch_drum_format(ch_dir)
+                    if drum_format == "five" and not config.get("four_lane", True):
+                        ask_convert = config.get("drum_conversion_resolver")
+                        convert_drums = bool(
+                            ask_convert and ask_convert(ch_dir, rs_path)
+                        )
+                        if not convert_drums:
+                            shutil.copy2(feedpak_path, final_path)
+                            log_callback(
+                                "5-lane drum conversion declined; wrote the "
+                                "Rocksmith package without Clone Hero drums."
+                            )
+                            if config.get("overwrite", False) and os.path.exists(review_path):
+                                os.remove(review_path)
+                            successes.append(final_path)
+                            continue
+
+                    merged_path = _merge_with_clonepack(
+                        ch_dir, feedpak_path, final_path, config, log_callback
+                    )
+                    alternate_path = (
+                        review_path if merged_path == final_path else final_path
+                    )
+                    if config.get("overwrite", False) and os.path.exists(alternate_path):
+                        os.remove(alternate_path)
+                    successes.append(merged_path)
+                except Exception as exc:
+                    failures.append({"label": label, "reason": str(exc)})
+                    log_callback(f"FAILED: {label}: {exc}")
+                    log_callback(traceback.format_exc())
+                    if not batch_mode:
+                        break
+
+        summary_lines = [f"Batch complete: {len(successes)} succeeded; {len(failures)} failed, skipped, or unmatched."]
+        if successes:
+            summary_lines += ["", "Created:"] + successes
+        if failures:
+            summary_lines += ["", "Needs attention:"] + [
+                f"{item['label']}: {item['reason']}" for item in failures
+            ]
+        log_callback(summary_lines[0])
+        ok = bool(successes)
+        _beep(ok)
+        on_complete(ok, "\n".join(summary_lines))
+
+    except Exception as exc:
+        details = traceback.format_exc()
+        log_callback(f"Conversion failed: {exc}\n{details}")
+        _beep(False)
+        on_complete(False, f"Conversion or merge failed:\n{exc}")
+
+    finally:
+        _conversion_lock.release()

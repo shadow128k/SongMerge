@@ -1,0 +1,47 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.env
+
+# Generated builds and local conversion data
+build/
+dist/
+backups/
+_byob_regression/
+tools/
+onyx/
+onyx.zip
+SongMerge-*-source.zip
+ch2feedpak-main.zip
+ui.spec
+*.psarc
+*.feedpak
+*.sloppak
+*.mid
+*.ogg
+*.mp3
+*.wav
+
+# Private handover and experimental scripts
+CODEX_HANDOVER.md
+SongMerge_Codex_Handover.md
+CLAUDE.md
+CHANGELOG.md
+SONGMERGE_TODO.md
+PLAN_clonepack_base.md
+.claude/
+drumtest.py
+patch_merge.py
+*.before_*
+
+# IDE and OS files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
