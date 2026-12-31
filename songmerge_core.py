@@ -26,6 +26,7 @@ from clonepack_stage import (  # shared file helpers
 )
 
 _NOT_ADDED = {"drums", "drums_score", "vocals"}
+OTHER_PART_P90_MS = 30.0
 
 
 # ------------------------------------------------------------------ alignment
@@ -164,6 +165,31 @@ def guide_fit(ch_parts, rs_parts, guess, chart_end):
             "rejected": len(anchors) - int(inl.sum()), "p90_ms": p90 * 1000.0}
 
 
+def _trusted(fit):
+    return bool(fit) and fit["rejected"] * 4 <= fit["anchors"]
+
+
+def other_part_fit(ch_parts, rs_guitars, rs_bass, coarse, chart_end):
+    """Second try when the usual parts give no trusted line: compare the Clone
+    Hero guitar with each Rocksmith guitar part in turn (Combo, Lead 2, ...).
+
+    Several tries mean more chances of a lucky match, so the fit must also be
+    tighter than guide_fit asks. Returns (part id, fit) or None."""
+    best = None
+    for part, times in rs_guitars.items():
+        fit = guide_fit(ch_parts, {"lead": times, "bass": rs_bass}, coarse, chart_end)
+        if not _trusted(fit) or fit["p90_ms"] > OTHER_PART_P90_MS:
+            continue
+        if best is None or fit["anchors"] > best[1]["anchors"]:
+            best = (part, fit)
+    return best
+
+
+def _guitar_ids(files):
+    return [a["id"] for a in _manifest(files).get("arrangements", [])
+            if a.get("type") == "guitar" and a.get("id") not in _NOT_ADDED]
+
+
 def _part_times(files, wanted):
     out = {}
     for part in wanted:
@@ -237,7 +263,13 @@ def find_line(cp_files, rs_files, manual_offset_ms, log, ffmpeg_path=None):
     log(f"align    : coarse offset {coarse:+.3f} s from {how}")
     chart_end = max(all_ch) if all_ch else 0.0
     fit = guide_fit(ch_parts, rs_parts, coarse, chart_end)
-    if fit and fit["rejected"] * 4 <= fit["anchors"]:
+    if not _trusted(fit):
+        other = other_part_fit(ch_parts, _part_times(rs_files, _guitar_ids(rs_files)),
+                               rs_parts.get("bass", []), coarse, chart_end)
+        if other:
+            log(f"guide fit: usual parts were unclear; used the Rocksmith {other[0]} part")
+            fit = other[1]
+    if _trusted(fit):
         log(f"guide fit: {fit['anchors']} anchors; {fit['rejected']} outliers; "
             f"offset {fit['a']:+.3f}s, drift {fit['b'] * 1000:+.3f} ms/s; "
             f"p90 error {fit['p90_ms']:.1f} ms")
