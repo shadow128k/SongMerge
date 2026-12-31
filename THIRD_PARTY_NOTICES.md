@@ -38,6 +38,12 @@ are not stored in this source repository. See the
 [vgmstream repository](https://github.com/vgmstream/vgmstream) for upstream
 source and release details.
 
+## Onyx (optional, not included)
+
+SongMerge can run a separately installed copy of
+[Onyx](https://github.com/mtolly/onyx) (GNU GPL v3) to read Rock Band songs. It
+is not part of SongMerge and is not distributed with it.
+
 ## FeedPak specification and FeedBack
 
 SongMerge writes packages for the FeedPak format; it does not include FeedBack.

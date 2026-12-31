@@ -1,6 +1,6 @@
 # SongMerge User Guide
 
-SongMerge combines a Rocksmith PSARC and its matching Clone Hero song folder into one FeedPak with every playable part from both.
+SongMerge combines a Rocksmith PSARC and its matching Clone Hero (or Rock Band 3) song into one FeedPak with every playable part from both.
 
 ## Before you start
 
@@ -35,6 +35,20 @@ SongMerge lines the songs up by comparing the two recordings all the way through
 4. Choose the output folder and click **Merge Song(s)**.
 
 SongMerge matches songs by artist and title. Songs that fail or cannot be matched are reported, while batch processing continues where possible.
+
+## Rock Band 3 songs
+
+SongMerge can also use Rock Band 3 songs made for the Xbox 360. These are single files, often with a name ending in `_rb3con`.
+
+1. SongMerge needs a free program called Onyx, which does not come with it. Download the **command-line** version for Windows from [Onyx's own page](https://github.com/mtolly/onyx/releases).
+2. Unzip it, rename the folder to `onyx`, and put it in `Documents\SongMerge`. `onyx.exe` should be directly inside that folder.
+3. Put your Rock Band files anywhere in your Clone Hero folder, but not inside one song's own folder. Then choose the whole folder as usual.
+
+SongMerge only converts the Rock Band songs that match one of your Rocksmith songs, which can take about half a minute each. The converted copy is temporary, and your own files are not changed. From there the song is treated like any other Clone Hero version. Song packs work too.
+
+The sound in some Rock Band files is locked, and Onyx may unlock it. The law on that differs between countries, so only use songs you are allowed to use.
+
+Other Rock Band and Guitar Hero games have not been tested.
 
 ## Several versions of the same song
 
@@ -89,6 +103,8 @@ Review converted songs in FeedBack, especially songs with tempo or time-signatur
 
 ## Troubleshooting
 
+- **Rock Band files were left out:** SongMerge could not find Onyx. See "Rock Band 3 songs" above.
+- **A Rock Band file is incomplete:** the download was cut off. Download it again.
 - **No matching song found:** check that the Clone Hero folder has a chart file and that `song.ini` artist/title fields match the PSARC.
 - **SongMerge asks you to choose a Rocksmith file:** several of them match the Clone Hero song. The percentage shown is only how close the names are.
 - **You want a different Clone Hero version from the one SongMerge used:** choose that version's own folder and one Rocksmith file.

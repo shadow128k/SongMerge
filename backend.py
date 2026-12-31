@@ -131,6 +131,58 @@ def _find_ch_song_folders(root):
             subdirs[:] = []
 
 
+def _find_rock_band_songs(root, log_callback, failures):
+    """Rock Band songs below a folder; matched by name, converted only if used."""
+    import rockband
+    files = []
+    for directory, subdirs, names in os.walk(root):
+        if {name.lower() for name in names} & {"notes.mid", "notes.chart"}:
+            subdirs[:] = []
+            continue
+        files += [path for path in (os.path.join(directory, name) for name in names)
+                  if rockband.is_song_file(path)]
+    if not files:
+        return []
+    if not rockband.find_onyx(_app_directory()):
+        reason = ("Left out because Onyx was not found. Put its folder, named onyx, in "
+                  "Documents\\SongMerge.")
+        failures.append({"label": f"{len(files)} Rock Band file(s)", "reason": reason})
+        log_callback(f"{len(files)} Rock Band file(s): {reason}")
+        return []
+    songs = []
+    for path in files:
+        try:
+            songs += [song for song in rockband.read_songs(path) if song.title]
+        except Exception as exc:
+            failures.append({"label": path, "reason": f"Unreadable Rock Band file: {exc}"})
+            log_callback(f"Skipped unreadable Rock Band file {path}: {exc}")
+    log_callback(f"Found {len(songs)} Rock Band song(s).")
+    return songs
+
+
+def _ready_versions(job, work_dir, log_callback):
+    """The job's versions as Clone Hero folders, Rock Band songs converted."""
+    import rockband
+    folders, origins, problem = [], {}, None
+    for version in job.get("versions") or [job["ch_dir"]]:
+        folder = version
+        if isinstance(version, rockband.RockBandSong):
+            log_callback(f"Converting Rock Band song with Onyx: {version}")
+            try:
+                folder = rockband.to_clone_hero(
+                    version, rockband.find_onyx(_app_directory()), work_dir)
+            except Exception as exc:
+                problem = exc
+                log_callback(f"Skipped Rock Band song {version}: {exc}")
+                continue
+            log_callback(f"Converted to: {folder}")
+        folders.append(folder)
+        origins[folder] = str(version)
+    if not folders:
+        raise RuntimeError(f"The Rock Band song could not be used: {problem}")
+    return folders, origins
+
+
 def _prepare_clonepack_import():
     """Locate the bundled clonepack package."""
     import clonepack_stage
@@ -231,11 +283,13 @@ def _same_files(ch_dir):
 def _versions(matches):
     """Every different Clone Hero version of the matched song, best name first.
     Which one is used is decided later, by the recordings (best_version)."""
+    import rockband
     if matches and matches[0]["score"] >= 0.92:
         matches = [x for x in matches if x["score"] >= 0.92]
     seen, folders = set(), []
     for match in matches:
-        marks = _same_files(match["path"])
+        path = match["path"]
+        marks = _same_files(path) if isinstance(path, str) else rockband.fingerprint(path)
         if marks not in seen:
             seen.add(marks)
             folders.append(match["path"])
@@ -314,13 +368,19 @@ def _build_conversion_jobs(rs_inputs, ch_root, batch_mode, resolver, log_callbac
             if score:
                 candidates.append({"path": ch_dir, "artist": ch_meta["artist"],
                                    "title": ch_meta["title"], "score": score})
-        candidates.sort(key=lambda item: (-item["score"], item["path"].lower()))
+        for song in _find_rock_band_songs(ch_root, log_callback, failures):
+            score = _metadata_score(rs_meta.get("artist", ""), rs_meta.get("title", ""),
+                                    song.artist, song.title)
+            if score:
+                candidates.append({"path": song, "artist": song.artist,
+                                   "title": song.title, "score": score})
+        candidates.sort(key=lambda item: (-item["score"], str(item["path"]).lower()))
         versions = _versions(candidates)
         if versions:
             jobs.append({"rs_path": rs_inputs[0], "ch_dir": versions[0], "versions": versions})
         else:
             label = f"{rs_meta.get('artist', '')} — {rs_meta.get('title', os.path.basename(rs_inputs[0]))}"
-            failures.append({"label": label, "reason": "No Clone Hero match found.",
+            failures.append({"label": label, "reason": "No Clone Hero or Rock Band match found.",
                              "candidates": candidates})
         return jobs, failures
 
@@ -329,9 +389,11 @@ def _build_conversion_jobs(rs_inputs, ch_root, batch_mode, resolver, log_callbac
                      "Choose a PSARC and its song folder, or enable batch matching for library folders."}]
 
     ch_dirs = list(_find_ch_song_folders(ch_root))
-    if not ch_dirs:
-        return [], [{"label": ch_root, "reason": "No Clone Hero songs were found in this folder."}]
-    ch_records = []
+    rock_band = _find_rock_band_songs(ch_root, log_callback, failures)
+    if not ch_dirs and not rock_band:
+        return [], failures + [{"label": ch_root, "reason":
+                     "No Clone Hero or Rock Band songs that can be used were found in this folder."}]
+    ch_records = [(song, {"artist": song.artist, "title": song.title}) for song in rock_band]
     for ch_dir in ch_dirs:
         try:
             meta = _read_ch_metadata(ch_dir)
@@ -362,7 +424,7 @@ def _build_conversion_jobs(rs_inputs, ch_root, batch_mode, resolver, log_callbac
                         if score:
                             candidates.append({"path": ch_dir, "artist": ch_meta["artist"],
                                                "title": ch_meta["title"], "score": score})
-                    candidates.sort(key=lambda item: (-item["score"], item["path"].lower()))
+                    candidates.sort(key=lambda item: (-item["score"], str(item["path"]).lower()))
                     if not candidates and len(songs) > 1:
                         skipped += 1  # most of a bundle has no chart
                         continue
@@ -372,7 +434,7 @@ def _build_conversion_jobs(rs_inputs, ch_root, batch_mode, resolver, log_callbac
                                      "versions": versions})
                     else:
                         failures.append({"label": f"{rs_meta['artist']} — {rs_meta['title']}",
-                                         "reason": "No Clone Hero match found.",
+                                         "reason": "No Clone Hero or Rock Band match found.",
                                          "candidates": candidates})
             except Exception as exc:
                 failures.append({"label": os.path.basename(psarc_path), "reason": str(exc)})
@@ -595,7 +657,7 @@ def run_conversion(config, progress_callback, log_callback, on_complete):
         # Each source package is temporary; only final merged FeedPaks remain.
         with tempfile.TemporaryDirectory(prefix="songmerge-") as work_dir:
             for index, job in enumerate(jobs, 1):
-                rs_path, ch_dir = job["rs_path"], job["ch_dir"]
+                rs_path = job["rs_path"]
                 label = os.path.basename(rs_path)
                 log_callback(f"\nSong {index}/{len(jobs)}: {label}")
                 total = len(jobs)
@@ -609,6 +671,10 @@ def run_conversion(config, progress_callback, log_callback, on_complete):
                 try:
                     job_dir = os.path.join(work_dir, str(index))
                     os.makedirs(job_dir, exist_ok=True)
+                    if not all(isinstance(v, str) for v in job.get("versions", ())):
+                        step(0.02, "converting Rock Band song")
+                    versions, origins = _ready_versions(job, job_dir, log_callback)
+                    ch_dir = versions[0]
                     written = convert(
                         rs_path, out_dir=job_dir, options=conversion_options,
                         select=_song_selector(ch_dir),
@@ -632,7 +698,8 @@ def run_conversion(config, progress_callback, log_callback, on_complete):
                     if final_path in successes or review_path in successes:
                         label = re.sub(
                             r'[<>:"/\\|?*]', "",
-                            os.path.basename(os.path.dirname(ch_dir)) or os.path.basename(ch_dir),
+                            os.path.basename(os.path.dirname(origins[ch_dir]))
+                            or os.path.basename(origins[ch_dir]),
                         ).strip()
                         final_path = f"{output_base} ({label}){output_ext}"
                         review_path = f"{output_base} ({label}) - Check timing{output_ext}"
@@ -656,7 +723,7 @@ def run_conversion(config, progress_callback, log_callback, on_complete):
                     step(0.4, "matching Clone Hero drums")
                     merged_path = _merge_with_clonepack(
                         ch_dir, feedpak_path, final_path, config, log_callback,
-                        job.get("versions", ()),
+                        versions,
                         lambda n, of: step(0.4 + 0.4 * (n - 1) / of,
                                            f"comparing Clone Hero version {n} of {of}"),
                     )
@@ -673,6 +740,8 @@ def run_conversion(config, progress_callback, log_callback, on_complete):
                     log_callback(traceback.format_exc())
                     if not batch_mode:
                         break
+                finally:        # a long batch must not pile up unpacked songs
+                    shutil.rmtree(os.path.join(work_dir, str(index)), ignore_errors=True)
 
         summary_lines = [f"Batch complete: {len(successes)} succeeded; {len(failures)} failed, skipped, or unmatched."]
         if successes:
