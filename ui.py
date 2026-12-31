@@ -7,7 +7,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, scrolledtext
 import backend
 
-VERSION = "v0.3.1"
+VERSION = "v0.3.2"
 
 selected_rs_paths = []
 browse_display_text = ""
@@ -289,7 +289,7 @@ include_vocals_chk.pack(anchor="w", padx=20, pady=(2, 0))
 overwrite_var = tk.BooleanVar(value=False)
 overwrite_chk = tk.Checkbutton(root, text="Overwrite Existing Output Files", variable=overwrite_var, bg=BG_COLOR, fg=LABEL_FG, selectcolor="#222222", activebackground=BG_COLOR, activeforeground=LABEL_FG)
 overwrite_chk.pack(anchor="w", padx=20, pady=(2, 0))
-archive_var = tk.BooleanVar(value=True)
+archive_var = tk.BooleanVar(value=False)
 archive_chk = tk.Checkbutton(root, text="Archive Earlier Output Before Each Run", variable=archive_var, bg=BG_COLOR, fg=LABEL_FG, selectcolor="#222222", activebackground=BG_COLOR, activeforeground=LABEL_FG)
 archive_chk.pack(anchor="w", padx=20, pady=(2, 0))
 

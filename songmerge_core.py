@@ -2,7 +2,9 @@
 
 Clone Hero timing is kept exactly as charted. The only thing SongMerge does to
 Clone Hero content is move it with ONE straight line (steady offset plus slow
-drift) onto the Rocksmith recording. No beat-grid warp, no grid snap.
+drift) onto the Rocksmith recording. No beat-grid warp, no grid snap. When no
+straight line fits but the recordings match all through the song at a slowly
+changing speed (an old tape), one gentle whole-song curve is used instead.
 
 Two results:
   * Rocksmith base (default): the Rocksmith FeedPak plus Clone Hero drums, pro
@@ -284,11 +286,8 @@ def curve_offset(ch, rs, search_s=60.0):
     return (k - lag) * _HOP_S * step, float((c[k] - c.mean()) / (c.std() + 1e-12))
 
 
-def audio_line(ch, rs, a, b, search_s=0.4, half_s=8.0, step_s=5.0, tolerance=0.012):
-    """Fit rs = t + a + b*t by comparing the two recordings all through the song.
-
-    Every window votes with its own offset near the starting guess. Only a single
-    straight line that most windows agree on is accepted; nothing is bent locally."""
+def _window_offsets(ch, rs, a, b, search_s=0.4, half_s=8.0, step_s=5.0):
+    """(time, offset) of every window of the song, searched near a + b*t."""
     half, lag = int(half_s / _HOP_S), int(search_s / _HOP_S)
     points = []
     center = half_s
@@ -305,6 +304,15 @@ def audio_line(ch, rs, a, b, search_s=0.4, half_s=8.0, step_s=5.0, tolerance=0.0
                 k = int(np.argmax(cc[:2 * lag + 1])) - lag
                 points.append((center, (r - c + k) * _HOP_S))
         center += step_s
+    return points
+
+
+def audio_line(ch, rs, a, b, search_s=0.4, tolerance=0.012):
+    """Fit rs = t + a + b*t by comparing the two recordings all through the song.
+
+    Every window votes with its own offset near the starting guess. Only a single
+    straight line that most windows agree on is accepted; nothing is bent locally."""
+    points = _window_offsets(ch, rs, a, b, search_s)
     if len(points) < 12:
         return None
     x, y = np.array(points).T
@@ -345,18 +353,54 @@ def matched_line(ch, rs, a, b, search_s=0.4):
     return again
 
 
+def audio_bend(ch, rs, a, b, search_s=0.4, tolerance=0.012):
+    """Fit rs = t + a + b*t + c*t*t: one gentle curve over the whole song.
+
+    For recordings whose speed difference changes slowly. Almost every window
+    must agree, so different recordings are never bent into place."""
+    points = _window_offsets(ch, rs, a, b, search_s)
+    if len(points) < 20:
+        return None
+    x, y = np.array(points).T
+    best = None
+    for c in np.arange(-1e-5, 1.0001e-5, 2.5e-7):
+        flat = y - c * x * x
+        for slope in np.arange(-0.006, 0.0060001, 0.00004):
+            rest = np.sort(flat - slope * x)
+            ends = np.searchsorted(rest, rest + 2 * tolerance, side="right")
+            count = ends - np.arange(len(rest))
+            i = int(np.argmax(count))
+            if best is None or count[i] > best[0]:
+                best = (int(count[i]), c, slope, rest[i] + tolerance)
+    fit = best[1:]
+    for _ in range(3):
+        near = np.abs(y - np.polyval(fit, x)) <= tolerance
+        if near.sum() < 20:
+            return None
+        fit = np.polyfit(x[near], y[near], 2)
+    off = np.abs(y - np.polyval(fit, x))
+    near = off <= tolerance
+    share, span = float(near.mean()), float((x[near].max() - x[near].min()) / (x.max() - x.min()))
+    if share < 0.9 or span < 0.9:
+        return None
+    return {"a": float(fit[2]), "b": float(fit[1]), "c": float(fit[0]), "agree": int(near.sum()),
+            "windows": len(x), "share": share, "span": span,
+            "spread_ms": float(np.percentile(off[near], 90) * 1000)}
+
+
 def _accepted(line):
     return bool(line) and line["share"] >= 0.75 and line["span"] >= 0.75
 
 
 def find_line(cp_files, rs_files, manual_offset_ms, log, ffmpeg_path=None):
-    """Returns (a, b, confident, how).
+    """Returns (a, b, c, confident, how) for rs = t + a + b*t + c*t*t. c is 0
+    except when only a gentle curve fits (audio_bend).
 
     The two recordings are compared first. Lyrics and notes are only used when
     the recordings cannot be matched (a live version or a different edit)."""
     if manual_offset_ms is not None:
         log(f"align    : manual offset {manual_offset_ms:+.1f} ms")
-        return manual_offset_ms / 1000.0, 0.0, True, "manual"
+        return manual_offset_ms / 1000.0, 0.0, 0.0, True, "manual"
 
     curves = None
     if ffmpeg_path and "stems/full.ogg" in cp_files and "stems/full.ogg" in rs_files:
@@ -377,7 +421,18 @@ def find_line(cp_files, rs_files, manual_offset_ms, log, ffmpeg_path=None):
         log(f"align    : recordings compared; {line['agree']} of {line['windows']} spots agree; "
             f"offset {line['a']:+.3f} s, drift {line['b'] * 1000:+.3f} ms/s, "
             f"spread {line['spread_ms']:.0f} ms")
-        return line["a"], line["b"], True, "recordings"
+        return line["a"], line["b"], 0.0, True, "recordings"
+    if curves:
+        starts = [(rough[0], 0.0)] if rough else []
+        if notes[3] != "none":
+            starts.append((notes[0], notes[1]))
+        bends = [x for x in (audio_bend(*curves, *start) for start in starts) if x]
+        if bends:
+            bend = max(bends, key=lambda x: x["share"])
+            log(f"align    : recordings compared; {bend['agree']} of {bend['windows']} spots agree on "
+                f"a slowly changing speed; offset {bend['a']:+.3f} s, drift {bend['b'] * 1000:+.3f} ms/s, "
+                f"change {bend['c'] * 1e6:+.2f} us/s2, spread {bend['spread_ms']:.0f} ms")
+            return bend["a"], bend["b"], bend["c"], True, "recordings, gradual"
     a, b, confident, how = notes
     if confident and line and line["share"] >= 0.4:
         end = len(curves[0]) * _HOP_S
@@ -386,7 +441,7 @@ def find_line(cp_files, rs_files, manual_offset_ms, log, ffmpeg_path=None):
             log(f"align    : part of the recording disagrees by up to {apart * 1000:.0f} ms. "
                 "TIMING CHECK RECOMMENDED")
             confident = False
-    return a, b, confident, how
+    return a, b, 0.0, confident, how
 
 
 def _line_from_notes(cp_files, rs_files, log, ffmpeg_path):
@@ -444,6 +499,19 @@ def _convert(ch_dir, ffmpeg_path, five_fret):
     return files, lines
 
 
+def time_maps(a, b, c=0.0):
+    """(Clone Hero to Rocksmith, Rocksmith to Clone Hero) for t + a + b*t + c*t*t."""
+    if not c:
+        return (lambda t: t + a + b * t), (lambda t: (t - a) / (1.0 + b))
+
+    def to_cp(t):
+        u = (t - a) / (1.0 + b)
+        for _ in range(4):
+            u = u - (u + a + b * u + c * u * u - t) / (1.0 + b + 2.0 * c * u)
+        return u
+    return (lambda t: t + a + b * t + c * t * t), to_cp
+
+
 def merge(ch_dir, rs_feedpak_path, output_path, ffmpeg_path, log,
           manual_offset_ms=None, nudge_ms=0.0, include_vocals=True):
     """Build the final FeedPak. Returns the path actually written."""
@@ -456,24 +524,23 @@ def merge(ch_dir, rs_feedpak_path, output_path, ffmpeg_path, log,
     has_pro = any("pro_guitar" in s or "pro_bass" in s for s in lines)
     rs_files = _read_zip(rs_feedpak_path)
 
-    a, b, confident, how = find_line(cp1, rs_files, manual_offset_ms, log, ffmpeg_path)
+    a, b, c, confident, how = find_line(cp1, rs_files, manual_offset_ms, log, ffmpeg_path)
     a += (nudge_ms or 0.0) / 1000.0
     if nudge_ms:
         log(f"nudge    : {nudge_ms:+.1f} ms applied to Clone Hero content")
-    to_rs = lambda t: t + a + b * t
-    to_cp = lambda t: (t - a) / (1.0 + b)
+    to_rs, to_cp = time_maps(a, b, c)
 
     if not confident:
         base, ext = os.path.splitext(output_path)
         output_path = base + " - Check timing" + ext
 
     if has_pro:
-        files = _clone_hero_base(ch_dir, ffmpeg_path, cp1, rs_files, a, b, to_cp, log)
+        files = _clone_hero_base(ch_dir, ffmpeg_path, cp1, rs_files, a, b, to_cp, log, c)
         log("result   : Clone Hero base (pro parts found); Rocksmith parts added where missing")
     else:
-        files = _rocksmith_base(cp1, rs_files, a, b, to_rs, log, include_vocals)
+        files = _rocksmith_base(cp1, rs_files, a, b, to_rs, log, include_vocals, c)
         if how != "none":     # with no offset at all the tracks could not line up
-            _add_separate_tracks(cp1, files, a, b, ffmpeg_path, log)
+            _add_separate_tracks(cp1, files, a, b, ffmpeg_path, log, c)
         log("result   : Rocksmith base with Clone Hero parts, tracks and extras")
     _write_zip(output_path, files)
     return output_path
@@ -557,7 +624,31 @@ def track_filter(a, b, gain):
     return ",".join(steps)
 
 
-def _add_separate_tracks(cp, files, a, b, ffmpeg_path, log):
+def _bend_track(ffmpeg_path, src, dst, to_cp, gain, duration):
+    """Move a track by the gentle curve: every output moment is read from its
+    own place in the source (four-point interpolation at twice the rate)."""
+    rate, fine = 44100, 88200
+    raw = _run_ffmpeg(ffmpeg_path, ["-i", src, "-vn", "-ac", "2", "-ar", str(fine), "-f", "s16le", "-"])
+    wave = np.frombuffer(raw, dtype=np.int16).reshape(-1, 2)
+    total = int(round(duration * rate))
+    out = np.zeros((total, 2), dtype=np.int16)
+    for start in range(0, total, 1 << 20):
+        t = np.arange(start, min(total, start + (1 << 20)))
+        at = to_cp(t / rate) * fine
+        i = np.floor(at).astype(np.int64)
+        ok = (i >= 1) & (i + 2 < len(wave))
+        i, f = i[ok], (at[ok] - i[ok])[:, None]
+        p0, p1, p2, p3 = (wave[i + k].astype(np.float64) for k in (-1, 0, 1, 2))
+        y = p1 + 0.5 * f * (p2 - p0 + f * (2 * p0 - 5 * p1 + 4 * p2 - p3 + f * (3 * (p1 - p2) + p3 - p0)))
+        out[t[ok]] = np.clip(np.round(y * gain), -32768, 32767)
+    run = subprocess.run([ffmpeg_path, "-y", "-v", "error", "-f", "s16le", "-ar", str(rate), "-ac", "2",
+                          "-i", "-", "-c:a", "libvorbis", "-q:a", "5", dst],
+                         input=out.tobytes(), capture_output=True)
+    if run.returncode:
+        raise RuntimeError("audio track failed: " + run.stderr.decode("utf-8", "replace").strip()[-300:])
+
+
+def _add_separate_tracks(cp, files, a, b, ffmpeg_path, log, c=0.0):
     """Add the Clone Hero instrument tracks beside the Rocksmith full mix.
 
     FeedBack plays "full" alone while every track is on, and switches to the
@@ -583,13 +674,16 @@ def _add_separate_tracks(cp, files, a, b, ffmpeg_path, log):
         def move(track):
             src = put("in-" + os.path.basename(track["file"]), cp[track["file"]])
             dst = os.path.join(tmp, "out-" + os.path.basename(track["file"]))
-            _run_ffmpeg(ffmpeg_path, ["-i", src, "-vn", "-af", track_filter(a, b, gain) + ",apad",
-                                      "-t", f"{duration:.4f}",
-                                      "-c:a", "libvorbis", "-q:a", "5", dst])
+            if c:
+                _bend_track(ffmpeg_path, src, dst, time_maps(a, b, c)[1], gain, duration)
+            else:
+                _run_ffmpeg(ffmpeg_path, ["-i", src, "-vn", "-af", track_filter(a, b, gain) + ",apad",
+                                          "-t", f"{duration:.4f}",
+                                          "-c:a", "libvorbis", "-q:a", "5", dst])
             with open(dst, "rb") as fh:
                 return fh.read()
 
-        with ThreadPoolExecutor(4) as pool:
+        with ThreadPoolExecutor(2 if c else 4) as pool:
             for track, data in zip(tracks, pool.map(move, tracks)):
                 files[track["file"]] = data
     manifest["stems"] = [s for s in manifest["stems"] if s.get("id") == "full"] + [
@@ -628,7 +722,7 @@ def _add_vocals(cp, files, manifest, to_rs, grow):
     return True
 
 
-def _rocksmith_base(cp, rs, a, b, to_rs, log, include_vocals=True):
+def _rocksmith_base(cp, rs, a, b, to_rs, log, include_vocals=True, c=0.0):
     files = dict(rs)
     manifest = _manifest(rs)
     cp_manifest = _manifest(cp)
@@ -663,14 +757,15 @@ def _rocksmith_base(cp, rs, a, b, to_rs, log, include_vocals=True):
     _add_details(manifest, cp_manifest.get("x_clonehero_ini") or {}, _manifest(rs))
     manifest["x_clonehero_base"] = False
     manifest["x_clonehero_to_rocksmith_shift"] = {
-        "offset_s": round(a, 4), "drift_ms_per_s": round(b * 1000.0, 4)}
+        "offset_s": round(a, 4), "drift_ms_per_s": round(b * 1000.0, 4),
+        **({"curve_us_per_s2": round(c * 1e6, 4)} if c else {})}
     files["manifest.yaml"] = _dump_manifest(manifest)
     log("added    : Clone Hero " + ", ".join(added) + (" + drum tab" if "drum_tab_drums.json" in cp else "")
         + (f"; extras: {', '.join(extras)}" if extras else ""))
     return files
 
 
-def _clone_hero_base(ch_dir, ffmpeg_path, cp_with_five, rs, a, b, to_cp, log):
+def _clone_hero_base(ch_dir, ffmpeg_path, cp_with_five, rs, a, b, to_cp, log, c=0.0):
     base, _ = _convert(ch_dir, ffmpeg_path, False)
     base = dict(base)
     manifest = _manifest(base)
@@ -713,7 +808,8 @@ def _clone_hero_base(ch_dir, ffmpeg_path, cp_with_five, rs, a, b, to_cp, log):
     manifest["x_clonehero_base"] = True
     manifest["x_rocksmith_parts_added"] = added
     manifest["x_rocksmith_to_clonehero_shift"] = {
-        "offset_s": round(a, 4), "drift_ms_per_s": round(b * 1000.0, 4)}
+        "offset_s": round(a, 4), "drift_ms_per_s": round(b * 1000.0, 4),
+        **({"curve_us_per_s2": round(c * 1e6, 4)} if c else {})}
     base["manifest.yaml"] = _dump_manifest(manifest)
     log("added    : Rocksmith parts " + (", ".join(added) if added else "none"))
     return base

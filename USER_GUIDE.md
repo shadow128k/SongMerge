@@ -55,6 +55,7 @@ A constant offset can correct a song that is uniformly early or late. If the dru
 
 - **Extract Audio Stems** is checked by default and includes Rocksmith audio in the package.
 - **Normalize Audio Loudness (-16 LUFS, -1 dBTP)** is checked by default. Uncheck it to keep the source loudness.
+- **Archive Earlier Output Before Each Run** is off by default. When checked, everything in the output folder, including subfolders, is first moved to an Archive folder beside it.
 - **Overwrite Existing Output Files** is off by default. If an output name already exists, the conversion stops for that song. Check this option to replace it.
 
 ## Vocals in FeedBack
@@ -65,7 +66,7 @@ To sing along in FeedBack, open the song in the player and choose **Karaoke High
 
 ## Alignment notes
 
-Clone Hero timing is kept exactly as charted and moved onto the Rocksmith recording with one straight-line shift: a steady offset plus a slow drift. SongMerge finds that line by comparing the two recordings through the whole song, and falls back to lyrics and Lead/Bass notes when they cannot be matched. Notes are never moved one by one or snapped to a grid.
+Clone Hero timing is kept exactly as charted and moved onto the Rocksmith recording with one straight-line shift: a steady offset plus a slow drift. SongMerge finds that line by comparing the two recordings through the whole song, and falls back to lyrics and Lead/Bass notes when they cannot be matched. If the speed difference itself changes slowly through the song, it uses one gentle curve for the whole song instead. Notes are never moved one by one or snapped to a grid.
 
 Review converted songs in FeedBack, especially songs with tempo or time-signature changes. The audio and guide comparisons are timing aids; they are not a guarantee that every drum note is correct. Manual offset/nudge controls can help with a uniform shift, but they cannot repair section-by-section drift.
 

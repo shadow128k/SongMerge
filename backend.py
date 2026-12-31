@@ -517,7 +517,7 @@ def run_conversion(config, progress_callback, log_callback, on_complete):
             raise FileNotFoundError("Select a Clone Hero song folder or library folder.")
 
         os.makedirs(out_path, exist_ok=True)
-        if config.get("archive_previous", True):
+        if config.get("archive_previous", False):
             _archive_previous_output(out_path, log_callback)
         log_callback("Preparing Rocksmith and Clone Hero song matches...")
         log_callback(f"Rocksmith input: {', '.join(rs_inputs)}")

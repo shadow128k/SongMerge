@@ -60,7 +60,8 @@ Clone Hero timing is kept exactly as charted. SongMerge moves it onto the
 Rocksmith recording with one straight-line shift (steady offset plus slow
 drift), found by comparing the two recordings through the whole song. Lyrics and
 Lead/Bass note patterns are used when the recordings cannot be matched. There is
-no beat-grid warp and no snapping. When no steady line is supported the file name
+no beat-grid warp and no snapping. If the speed difference itself changes slowly
+(an old tape), one gentle whole-song curve is used. When neither is supported the file name
 ends in `- Check timing`. Each output still needs listening and visual review.
 
 ## Credits and independence
