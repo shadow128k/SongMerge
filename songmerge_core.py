@@ -531,6 +531,27 @@ def _note_lag(curve, times, reach_s=0.1):
     return -((int(v.argmax()) - w) * _HOP_S * 1000 + 24.0), float((v.max() - v.mean()) / (v.std() + 1e-12))
 
 
+def _loose_all_through(curve, notes, shift, end):
+    """Is the Rocksmith timing loose over the whole song, and the Clone Hero one
+    steadier? Judged in 6 s pieces, short enough to see quick swings."""
+    before, after = [], []
+    for start in np.arange(0.0, end, 6.0):
+        here = (notes >= start) & (notes < start + 6.0)
+        x, y = _note_lag(curve, notes[here]), _note_lag(curve, (notes + shift)[here])
+        # Over 80 ms is a neighbouring note, not a timing error.
+        if x and y and min(x[1], y[1]) >= 2.0 and max(abs(x[0]), abs(y[0])) <= 80:
+            before.append(x[0])
+            after.append(y[0])
+    if len(before) < 15:
+        return False
+    x, y = np.array(before), np.array(after)
+    error = lambda v: float(np.mean(np.abs(v)))
+    return (error(x) - error(y) >= 4
+            and error(x - np.median(x)) - error(y - np.median(y)) >= 4
+            and np.mean(np.abs(x) > np.abs(y) + 8) >= 0.2
+            and np.mean(np.abs(y) > np.abs(x) + 8) <= 0.1)
+
+
 def wandering_beats(rs_beats, ch_beats, notes, curve, window_s=20.0):
     """Find stretches where the Rocksmith beat map, and the guitar and bass notes
     placed on it, wander off the recording while the Clone Hero beats follow it.
@@ -546,13 +567,17 @@ def wandering_beats(rs_beats, ch_beats, notes, curve, window_s=20.0):
     shift = np.interp(notes, old, move)
     starts = np.arange(0.0, old[-1], window_s)
     gain = np.zeros(len(starts))
+    worse = np.zeros(len(starts), dtype=bool)
     for k, start in enumerate(starts):
         here = (notes >= start) & (notes < start + window_s)
         if here.sum() < 12:
             continue
         typical = float(np.median(shift[here])) * 1000
         before, after = _note_lag(curve, notes[here]), _note_lag(curve, (notes + shift)[here])
-        if not before or not after or min(before[1], after[1]) < 2.0:
+        if not before or not after:
+            continue
+        worse[k] = abs(after[0]) > abs(before[0]) + 10
+        if min(before[1], after[1]) < 2.0:
             continue
         # The same sound must be found both times, or the reading means nothing,
         # unless uneven moves made the notes match the sound far more clearly.
@@ -560,6 +585,7 @@ def wandering_beats(rs_beats, ch_beats, notes, curve, window_s=20.0):
                 not (after[1] >= before[1] + 1.0 and after[1] >= 3.0 and abs(before[0]) <= 70):
             continue
         gain[k] = abs(before[0]) - abs(after[0])
+    whole = _loose_all_through(curve, notes, shift, old[-1])
     # Best run of stretches: 8 ms against touching one, 10 ms for every change.
     keep, take = 0.0, -10.0
     back = []
@@ -572,6 +598,8 @@ def wandering_beats(rs_beats, ch_beats, notes, curve, window_s=20.0):
     for k in range(len(gain) - 1, -1, -1):
         use[k] = state
         state = (not state) if back[k][int(state)] else state
+    if whole:
+        use = ~worse        # often an intro without drums, loosely charted
     # Small differences are normal; each run needs one plainly wrong stretch.
     runs, k = [], 0
     while k < len(use):
@@ -579,7 +607,7 @@ def wandering_beats(rs_beats, ch_beats, notes, curve, window_s=20.0):
         while end < len(use) and use[end]:
             end += 1
         if end > k:
-            if gain[k:end].max() >= 25:
+            if whole or gain[k:end].max() >= 25:
                 runs.append((float(starts[k]), float(min(starts[end - 1] + window_s, old[-1]))))
             else:
                 use[k:end] = False
