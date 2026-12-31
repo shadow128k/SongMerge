@@ -1,7 +1,7 @@
 """SongMerge's own alignment and merge, built on clonepack.
 
 Rocksmith parts are only touched where the recording shows their beat map has
-wandered off it (steady_rocksmith).
+wandered off it, and Clone Hero notes where theirs has (steady_parts).
 
 Clone Hero timing is kept exactly as charted. The only thing SongMerge does to
 Clone Hero content is move it with ONE straight line (steady offset plus slow
@@ -391,13 +391,64 @@ def audio_bend(ch, rs, a, b, search_s=0.4, tolerance=0.012):
             "spread_ms": float(np.percentile(off[near], 90) * 1000)}
 
 
+def _line_offsets(ch, rs, line):
+    """(times, how far each window is from the line). The speed difference is
+    taken out first; it smears each window (see matched_line)."""
+    speed = 1.0 + line["b"]
+    even = np.interp(np.arange(int(len(ch) * speed)) / speed, np.arange(len(ch)), ch)
+    points = _window_offsets(even, rs, line["a"], 0.0, 0.2)
+    if len(points) < 20:
+        return None
+    x, y = np.array(points).T
+    return x / speed, y - line["a"]
+
+
+def different_part(ch, rs, line):
+    """(from, to) of a long part where the recordings do not match at all, such as
+    a section one version leaves out, or None."""
+    got = _line_offsets(ch, rs, line)
+    if not got:
+        return None
+    x, off = got
+    start = None
+    for k, bad in enumerate([*(np.abs(off) > 0.06), False]):
+        if bad and start is None:
+            start = k
+        elif not bad and start is not None:
+            if k - start >= 5:
+                return float(x[start]), float(x[k - 1])
+            start = None
+    return None
+
+
+def slipped_path(ch, rs, line):
+    """Some recordings leave the straight line for part of the song (Holiday: from
+    3:00 to the end). Returns (times, extra offsets) to follow them, or None.
+
+    Only for a slip that is plain, lasting and gradual; every window must be
+    near its neighbours, so a doubtful match is never followed."""
+    got = _line_offsets(ch, rs, line)
+    if not got:
+        return None
+    x, off = got
+    pad = np.pad(off, 2, mode="edge")
+    smooth = np.median(np.stack([pad[k:k + len(off)] for k in range(5)]), axis=0)
+    far = np.abs(smooth) > 0.025
+    lasting = max((len(run) for run in "".join("x" if f else " " for f in far).split()), default=0)
+    if lasting < 4 or np.mean(np.abs(off - smooth) <= 0.012) < 0.85 \
+            or np.abs(np.diff(smooth) / np.diff(x)).max() > 0.004:
+        return None
+    return tuple(float(v) for v in x), tuple(float(v) for v in smooth)
+
+
 def _accepted(line):
     return bool(line) and line["share"] >= 0.75 and line["span"] >= 0.75
 
 
 def find_line(cp_files, rs_files, manual_offset_ms, log, ffmpeg_path=None):
     """Returns (a, b, c, confident, how) for rs = t + a + b*t + c*t*t. c is 0
-    except when only a gentle curve fits (audio_bend).
+    except when only a gentle curve fits (audio_bend), or (times, extra offsets)
+    when part of the recording leaves the line (slipped_path).
 
     The two recordings are compared first. Lyrics and notes are only used when
     the recordings cannot be matched (a live version or a different edit)."""
@@ -424,7 +475,15 @@ def find_line(cp_files, rs_files, manual_offset_ms, log, ffmpeg_path=None):
         log(f"align    : recordings compared; {line['agree']} of {line['windows']} spots agree; "
             f"offset {line['a']:+.3f} s, drift {line['b'] * 1000:+.3f} ms/s, "
             f"spread {line['spread_ms']:.0f} ms")
-        return line["a"], line["b"], 0.0, True, "recordings"
+        path = slipped_path(*curves, line) if line["share"] < 0.95 else None
+        if path:
+            log("align    : part of the recording leaves that line by up to "
+                f"{max(abs(v) for v in path[1]) * 1000:.0f} ms; followed")
+        differs = None if path or line["share"] >= 0.9 else different_part(*curves, line)
+        if differs:
+            log("align    : the recordings are different from about "
+                f"{int(differs[0]) // 60}:{int(differs[0]) % 60:02d}. TIMING CHECK RECOMMENDED")
+        return line["a"], line["b"], path or 0.0, not differs, "recordings"
     if curves:
         starts = [(rough[0], 0.0)] if rough else []
         if notes[3] != "none":
@@ -552,20 +611,12 @@ def _loose_all_through(curve, notes, shift, end):
             and np.mean(np.abs(y) > np.abs(x) + 8) <= 0.1)
 
 
-def wandering_beats(rs_beats, ch_beats, notes, curve, window_s=20.0):
-    """Find stretches where the Rocksmith beat map, and the guitar and bass notes
-    placed on it, wander off the recording while the Clone Hero beats follow it.
-
-    Returns (old times, moves, stretches) or None. The recording decides: a
-    stretch is only moved when its notes land clearly closer to the sound."""
-    moved = align_beats(rs_beats, ch_beats)
-    notes = np.array(sorted(set(notes)), dtype=float)
-    if not moved or len(notes) < 50:
+def _proven_stretches(notes, shift, curve, end, window_s=20.0):
+    """Where does moving these notes by shift clearly bring them closer to the
+    recording? Returns (stretch starts, use) or None. The recording decides."""
+    if len(notes) < 50:
         return None
-    old = np.array([float(x["time"]) for x in rs_beats])
-    move = np.array([x["time"] for x in moved]) - old
-    shift = np.interp(notes, old, move)
-    starts = np.arange(0.0, old[-1], window_s)
+    starts = np.arange(0.0, end, window_s)
     gain = np.zeros(len(starts))
     worse = np.zeros(len(starts), dtype=bool)
     for k, start in enumerate(starts):
@@ -585,7 +636,7 @@ def wandering_beats(rs_beats, ch_beats, notes, curve, window_s=20.0):
                 not (after[1] >= before[1] + 1.0 and after[1] >= 3.0 and abs(before[0]) <= 70):
             continue
         gain[k] = abs(before[0]) - abs(after[0])
-    whole = _loose_all_through(curve, notes, shift, old[-1])
+    whole = _loose_all_through(curve, notes, shift, end)
     # Best run of stretches: 8 ms against touching one, 10 ms for every change.
     keep, take = 0.0, -10.0
     back = []
@@ -601,29 +652,65 @@ def wandering_beats(rs_beats, ch_beats, notes, curve, window_s=20.0):
     if whole:
         use = ~worse        # often an intro without drums, loosely charted
     # Small differences are normal; each run needs one plainly wrong stretch.
-    runs, k = [], 0
+    k = 0
     while k < len(use):
-        end = k
-        while end < len(use) and use[end]:
-            end += 1
-        if end > k:
-            if whole or gain[k:end].max() >= 25:
-                runs.append((float(starts[k]), float(min(starts[end - 1] + window_s, old[-1]))))
-            else:
-                use[k:end] = False
-        k = end + 1
-    if not runs:
+        stop = k
+        while stop < len(use) and use[stop]:
+            stop += 1
+        if stop > k and not whole and gain[k:stop].max() < 25:
+            use[k:stop] = False
+        k = stop + 1
+    return (starts, use) if use.any() else None
+
+
+def _runs(starts, use, end, window_s=20.0):
+    """[(from, to)] in seconds of the used stretches."""
+    out = []
+    for start, on in zip(starts, use):
+        if on and out and out[-1][1] == start:
+            out[-1][1] = start + window_s
+        elif on:
+            out.append([start, start + window_s])
+    return [(float(a), float(min(b, end))) for a, b in out]
+
+
+def wandering_beats(rs_beats, ch_beats, notes, curve, clone_hero=False):
+    """Find stretches where one beat map, and the notes placed on it, wander off
+    the recording while the other one follows it.
+
+    Tests the Rocksmith beats with the Rocksmith notes, or with clone_hero the
+    Clone Hero beats with the drum hits. Returns (old times, moves, stretches)
+    or None. A stretch only moves when its notes land clearly closer to the sound."""
+    moved = align_beats(rs_beats, ch_beats)
+    if not moved:
         return None
-    weight = np.interp(old, starts + window_s / 2, use.astype(float))
-    return old, move * weight, runs
+    old = np.array([float(x["time"]) for x in rs_beats])
+    new = np.array([x["time"] for x in moved])
+    if clone_hero:
+        old, new = new, old
+    notes = np.array(sorted(set(notes)), dtype=float)
+    end = float(old[-1])
+    found = _proven_stretches(notes, np.interp(notes, old, new - old), curve, end)
+    if not found:
+        return None
+    starts, use = found
+    weight = np.interp(old, starts + 10.0, use.astype(float))
+    return old, (new - old) * weight, _runs(starts, use, end)
 
 
-def steady_rocksmith(rs_files, cp_files, to_rs, ffmpeg_path, log):
+def steady_parts(rs_files, cp_files, to_rs, ffmpeg_path, log, to_cp=None):
     """Put wandering stretches of the Rocksmith parts back on the recording:
-    measure lines, guitar and bass notes and tone changes move together."""
+    measure lines, guitar and bass notes and tone changes move together. Then the
+    same for the Clone Hero notes, where the Rocksmith beat map is the better one.
+
+    With to_cp the song will play the Clone Hero audio, so its notes are judged
+    against that instead.
+
+    Returns (Rocksmith files, Clone Hero note time to Rocksmith time). The audio
+    tracks never use the second one: they already line up as recordings."""
     if not ffmpeg_path or any(n not in rs_files for n in ("song_timeline.json", "stems/full.ogg")) \
             or "song_timeline.json" not in cp_files:
-        return rs_files, []
+        return rs_files, to_rs
     timeline = json.loads(rs_files["song_timeline.json"].decode("utf-8"))
     ch_beats = [to_rs(x["time"]) for x in
                 json.loads(cp_files["song_timeline.json"].decode("utf-8")).get("beats") or []]
@@ -632,20 +719,42 @@ def steady_rocksmith(rs_files, cp_files, to_rs, ffmpeg_path, log):
         if entry.get("file") in rs_files:
             parts[entry["file"]] = json.loads(rs_files[entry["file"]].decode("utf-8"))
     notes = [t for part in parts.values() for t in _onsets(part)]
-    found = wandering_beats(timeline.get("beats") or [], ch_beats, notes,
-                            _full_mix_curve(rs_files, ffmpeg_path))
-    if not found:
-        return rs_files, []
-    old, move, runs = found
-    fix = lambda t: float(t + np.interp(t, old, move, left=0.0, right=0.0))
-    files = dict(rs_files)
-    for name, data in [*parts.items(), ("song_timeline.json", timeline)]:
-        _move(data, fix, 1.0)
-        files[name] = json.dumps(data, separators=(",", ":")).encode("utf-8")
-    log("steadied : Rocksmith notes and measure lines were off the recording at "
-        + ", ".join(f"{int(a) // 60}:{int(a) % 60:02d}-{int(b) // 60}:{int(b) % 60:02d}" for a, b in runs)
+    curve = _full_mix_curve(rs_files, ffmpeg_path)
+    say = lambda runs, move: (", ".join(
+        f"{int(a) // 60}:{int(a) % 60:02d}-{int(b) // 60}:{int(b) % 60:02d}" for a, b in runs)
         + f"; moved by up to {np.abs(move).max() * 1000:.0f} ms")
-    return files, runs
+    files = rs_files
+    found = wandering_beats(timeline.get("beats") or [], ch_beats, notes, curve)
+    if found:
+        old, move, runs = found
+        fix = lambda t: float(t + np.interp(t, old, move, left=0.0, right=0.0))
+        files = dict(rs_files)
+        for name, data in [*parts.items(), ("song_timeline.json", timeline)]:
+            _move(data, fix, 1.0)
+            files[name] = json.dumps(data, separators=(",", ":")).encode("utf-8")
+        log("steadied : Rocksmith notes and measure lines were off the recording at " + say(runs, move))
+    if "drum_tab_drums.json" not in cp_files:
+        return files, to_rs
+    drums = [x["t"] for x in json.loads(cp_files["drum_tab_drums.json"].decode("utf-8"))["hits"]]
+    rs_beats = timeline.get("beats") or []
+    if to_cp and "stems/full.ogg" in cp_files:
+        found = wandering_beats([dict(x, time=float(to_cp(x["time"]))) for x in rs_beats],
+                                [float(to_cp(t)) for t in ch_beats], drums,
+                                _full_mix_curve(cp_files, ffmpeg_path), clone_hero=True)
+    else:
+        to_cp = None
+        found = wandering_beats(rs_beats, ch_beats, [to_rs(t) for t in drums], curve, clone_hero=True)
+    if not found:
+        return files, to_rs
+    where, shift, runs = found
+    log("steadied : Clone Hero drums and other notes were off the recording at " + say(runs, shift))
+
+    def note_to_rs(t):
+        if to_cp:
+            return float(to_rs(t + np.interp(t, where, shift, left=0.0, right=0.0)))
+        u = to_rs(t)
+        return float(u + np.interp(u, where, shift, left=0.0, right=0.0))
+    return files, note_to_rs
 
 
 # ---------------------------------------------------------------------- build
@@ -660,10 +769,24 @@ def _convert(ch_dir, ffmpeg_path, five_fret):
     return files, lines
 
 
+def _curve_note(c):
+    if isinstance(c, tuple):
+        return {"slip_up_to_ms": round(max(abs(v) for v in c[1]) * 1000, 1)}
+    return {"curve_us_per_s2": round(c * 1e6, 4)} if c else {}
+
+
 def time_maps(a, b, c=0.0):
-    """(Clone Hero to Rocksmith, Rocksmith to Clone Hero) for t + a + b*t + c*t*t."""
+    """(Clone Hero to Rocksmith, Rocksmith to Clone Hero) for find_line's a, b, c."""
     if not c:
         return (lambda t: t + a + b * t), (lambda t: (t - a) / (1.0 + b))
+
+    if isinstance(c, tuple):
+        times, extra = np.array(c[0]), np.array(c[1])
+        there = lambda t: t + a + b * t + np.interp(t, times, extra)
+        grid = np.arange(-120.0, times[-1] + 1200.0, 0.25)
+        grid = np.sort(np.concatenate([grid, times]))
+        moved = there(grid)
+        return there, (lambda t: np.interp(t, moved, grid))
 
     def to_cp(t):
         u = (t - a) / (1.0 + b)
@@ -686,23 +809,31 @@ def merge(ch_dir, rs_feedpak_path, output_path, ffmpeg_path, log,
     rs_files = _read_zip(rs_feedpak_path)
 
     a, b, c, confident, how = find_line(cp1, rs_files, manual_offset_ms, log, ffmpeg_path)
-    a += (nudge_ms or 0.0) / 1000.0
-    if nudge_ms:
-        log(f"nudge    : {nudge_ms:+.1f} ms applied to Clone Hero content")
+    # Wandering notes are judged before the user's nudge, which must survive.
     to_rs, to_cp = time_maps(a, b, c)
-
+    steady_to_rs, steady_cp = to_rs, None
     if confident and how != "manual":
-        rs_files, _ = steady_rocksmith(rs_files, cp1, to_rs, ffmpeg_path, log)
+        rs_files, steady_to_rs = steady_parts(rs_files, cp1, to_rs, ffmpeg_path, log,
+                                              to_cp if has_pro else None)
+        if steady_to_rs is not to_rs:
+            back = to_cp
+            steady_cp = lambda t: float(back(steady_to_rs(t)))
+    nudge = (nudge_ms or 0.0) / 1000.0
+    if nudge:
+        a += nudge
+        to_rs, to_cp = time_maps(a, b, c)
+        log(f"nudge    : {nudge_ms:+.1f} ms applied to Clone Hero content")
+    notes_to_rs = lambda t: steady_to_rs(t) + nudge
 
     if not confident:
         base, ext = os.path.splitext(output_path)
         output_path = base + " - Check timing" + ext
 
     if has_pro:
-        files = _clone_hero_base(ch_dir, ffmpeg_path, cp1, rs_files, a, b, to_cp, log, c)
+        files = _clone_hero_base(ch_dir, ffmpeg_path, cp1, rs_files, a, b, to_cp, log, c, steady_cp)
         log("result   : Clone Hero base (pro parts found); Rocksmith parts added where missing")
     else:
-        files = _rocksmith_base(cp1, rs_files, a, b, to_rs, log, include_vocals, c)
+        files = _rocksmith_base(cp1, rs_files, a, b, notes_to_rs, log, include_vocals, c)
         if how != "none":     # with no offset at all the tracks could not line up
             _add_separate_tracks(cp1, files, a, b, ffmpeg_path, log, c)
         log("result   : Rocksmith base with Clone Hero parts, tracks and extras")
@@ -922,17 +1053,27 @@ def _rocksmith_base(cp, rs, a, b, to_rs, log, include_vocals=True, c=0.0):
     manifest["x_clonehero_base"] = False
     manifest["x_clonehero_to_rocksmith_shift"] = {
         "offset_s": round(a, 4), "drift_ms_per_s": round(b * 1000.0, 4),
-        **({"curve_us_per_s2": round(c * 1e6, 4)} if c else {})}
+        **_curve_note(c)}
     files["manifest.yaml"] = _dump_manifest(manifest)
     log("added    : Clone Hero " + ", ".join(added) + (" + drum tab" if "drum_tab_drums.json" in cp else "")
         + (f"; extras: {', '.join(extras)}" if extras else ""))
     return files
 
 
-def _clone_hero_base(ch_dir, ffmpeg_path, cp_with_five, rs, a, b, to_cp, log, c=0.0):
+def _clone_hero_base(ch_dir, ffmpeg_path, cp_with_five, rs, a, b, to_cp, log, c=0.0, steady_cp=None):
     base, _ = _convert(ch_dir, ffmpeg_path, False)
     base = dict(base)
     manifest = _manifest(base)
+    if steady_cp:       # its own beats and notes, but never its audio
+        for name in list(base):
+            if name.startswith("arrangements/") or name in (
+                    "song_timeline.json", "drum_tab_drums.json", "lyrics.json",
+                    "vocal_pitch.json", "notation_vocals.json"):
+                data = json.loads(base[name].decode("utf-8"))
+                _move(data, steady_cp, 1.0)
+                base[name] = json.dumps(data, ensure_ascii=False,
+                                        separators=(",", ":")).encode("utf-8")
+        _extras(dict(base), base, manifest, steady_cp)
     cp_ids = {x["id"] for x in manifest.get("arrangements", [])}
     rs_manifest = _manifest(rs)
     grow = 1.0 / (1.0 + b)
@@ -973,7 +1114,7 @@ def _clone_hero_base(ch_dir, ffmpeg_path, cp_with_five, rs, a, b, to_cp, log, c=
     manifest["x_rocksmith_parts_added"] = added
     manifest["x_rocksmith_to_clonehero_shift"] = {
         "offset_s": round(a, 4), "drift_ms_per_s": round(b * 1000.0, 4),
-        **({"curve_us_per_s2": round(c * 1e6, 4)} if c else {})}
+        **_curve_note(c)}
     base["manifest.yaml"] = _dump_manifest(manifest)
     log("added    : Rocksmith parts " + (", ".join(added) if added else "none"))
     return base

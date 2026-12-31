@@ -66,9 +66,9 @@ To sing along in FeedBack, open the song in the player and choose **Karaoke High
 
 ## Alignment notes
 
-Clone Hero timing is kept exactly as charted and moved onto the Rocksmith recording with one straight-line shift: a steady offset plus a slow drift. SongMerge finds that line by comparing the two recordings through the whole song, and falls back to lyrics and Lead/Bass notes when they cannot be matched. If the speed difference itself changes slowly through the song, it uses one gentle curve for the whole song instead. Clone Hero notes are never moved one by one or snapped to a grid.
+Clone Hero timing is moved onto the Rocksmith recording with one straight-line shift: a steady offset plus a slow drift. SongMerge finds that line by comparing the two recordings through the whole song, and falls back to lyrics and Lead/Bass notes when they cannot be matched. If the speed difference itself changes slowly through the song, it uses one gentle curve for the whole song instead. Notes are not snapped to a grid.
 
-Sometimes the Rocksmith notes themselves wander off the recording. When the recording clearly shows this, SongMerge moves the Rocksmith measure lines, guitar and bass notes and tone changes in that stretch back onto it. The log then says "steadied" and gives the times.
+Sometimes the notes themselves wander off the recording, on the Rocksmith or the Clone Hero side. When the recording clearly shows which side is wrong, SongMerge moves that side back onto it: measure lines, guitar, bass and tone changes for Rocksmith; drums and other Clone Hero notes for Clone Hero. The log then says "steadied" and gives the times.
 
 Review converted songs in FeedBack, especially songs with tempo or time-signature changes. The audio and guide comparisons are timing aids; they are not a guarantee that every drum note is correct. Manual offset/nudge controls can help with a uniform shift, but they cannot repair section-by-section drift.
 

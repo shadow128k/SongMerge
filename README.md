@@ -56,14 +56,15 @@ steps in [BUILDING.md](BUILDING.md):
 
 ## Timing behavior
 
-Clone Hero timing is kept exactly as charted. SongMerge moves it onto the
+SongMerge moves Clone Hero timing onto the
 Rocksmith recording with one straight-line shift (steady offset plus slow
 drift), found by comparing the two recordings through the whole song. Lyrics and
 Lead/Bass note patterns are used when the recordings cannot be matched. There is
 no beat-grid warp and no snapping. If the speed difference itself changes slowly
 (an old tape), one gentle whole-song curve is used. Where the Rocksmith
 beat map itself wanders off the recording, its measure lines, guitar and bass
-notes and tone changes are moved back together. When no timing is supported the file name
+notes and tone changes are moved back together. Clone Hero notes are moved the
+same way where theirs is the one that wanders. When no timing is supported the file name
 ends in `- Check timing`. Each output still needs listening and visual review.
 
 ## Credits and independence

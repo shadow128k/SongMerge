@@ -53,6 +53,8 @@ def _move(obj, fn, scale):
     """Move every time field in a nested arrangement; sustains follow the slope."""
     if isinstance(obj, dict):
         for key, value in list(obj.items()):
+            if key == "bnv":        # bend points count from their own note
+                continue
             if key in _TIME_KEYS and isinstance(value, (int, float)):
                 obj[key] = round(fn(value), 3)
             elif key == "sus" and isinstance(value, (int, float)):
