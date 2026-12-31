@@ -796,13 +796,80 @@ def time_maps(a, b, c=0.0):
     return (lambda t: t + a + b * t + c * t * t), to_cp
 
 
+def _drum_error(curve, hits):
+    """Typical distance in ms between the drum hits and the sound."""
+    errors = []
+    for start in np.arange(0.0, hits[-1], 20.0):
+        got = _note_lag(curve, hits[(hits >= start) & (hits < start + 20.0)])
+        if got:     # an unclear or far reading counts as badly placed
+            errors.append(abs(got[0]) if got[1] >= 2.0 and abs(got[0]) <= 80 else 40.0)
+    return float(np.mean(errors)) if errors else 40.0
+
+
+def _judge_version(converted, rs_files, ffmpeg_path):
+    """How well one Clone Hero version fits: (sort key, plain description)."""
+    cp, lines = converted
+    a, b, c, confident, how = find_line(cp, rs_files, None, lambda _line: None, ffmpeg_path)
+    to_rs, to_cp = time_maps(a, b, c)
+    pro = any("pro_guitar" in s or "pro_bass" in s for s in lines)
+    if confident:
+        _, to_rs = steady_parts(rs_files, cp, to_rs, ffmpeg_path, lambda _line: None,
+                                to_cp if pro else None)
+    hits = np.array([])
+    if "drum_tab_drums.json" in cp:
+        hits = np.array(sorted({float(to_rs(x["t"])) for x in
+                                json.loads(cp["drum_tab_drums.json"].decode("utf-8"))["hits"]}))
+    match = (2 if how.startswith("recordings") else 1) if confident else 0
+    if len(hits) and "stems/full.ogg" in rs_files:
+        error = _drum_error(_full_mix_curve(rs_files, ffmpeg_path), hits)
+    else:
+        error = 40.0
+    tracks = len({hash(data) for name, data in cp.items()
+                  if name.startswith("stems/") and name != "stems/full.ogg"})
+    real = sum(any(word in s for s in lines) for word in ("pro_guitar", "pro_bass"))
+    real += any(x.get("id") == "keys" for x in _manifest(cp).get("arrangements", []))
+    # The recording comes first, then drums that are plainly off the sound. Real
+    # playable parts outweigh a timing difference too small to notice.
+    key = (len(hits) >= 50, match, -max(0, int((error - 7) // 8)), real,
+           -int(error // 8), tracks > 1, len(hits))
+    text = ("the recordings match" if match == 2 else "timing found from the notes" if match
+            else "the recordings do not match")
+    text += f"; {len(hits)} drum hits, typically {error:.0f} ms from the sound" if len(hits) else "; no drums"
+    text += f"; real guitar, bass or keys parts: {real}" if real else ""
+    return key, text
+
+
+def best_version(ch_dirs, rs_feedpak_path, ffmpeg_path, log, progress=None):
+    """Try every Clone Hero version of a song against the Rocksmith recording.
+    Returns (folder, its converted files) of the best one, for merge()."""
+    rs_files = _read_zip(rs_feedpak_path)
+    best = None
+    log(f"versions : {len(ch_dirs)} Clone Hero versions found; comparing them")
+    for number, ch_dir in enumerate(ch_dirs, 1):
+        if progress:
+            progress(number, len(ch_dirs))
+        try:
+            converted = _convert(ch_dir, ffmpeg_path, True)
+            key, text = _judge_version(converted, rs_files, ffmpeg_path)
+        except Exception as exc:
+            log(f"version {number}: {ch_dir}: skipped, could not be read ({exc})")
+            continue
+        log(f"version {number}: {ch_dir}: {text}")
+        if best is None or key > best[0]:
+            best = (key, ch_dir, converted)
+    if best is None:
+        raise RuntimeError("None of the Clone Hero versions of this song could be read.")
+    log(f"versions : using {best[1]}")
+    return best[1], best[2]
+
+
 def merge(ch_dir, rs_feedpak_path, output_path, ffmpeg_path, log,
-          manual_offset_ms=None, nudge_ms=0.0, include_vocals=True):
+          manual_offset_ms=None, nudge_ms=0.0, include_vocals=True, converted=None):
     """Build the final FeedPak. Returns the path actually written."""
     from clonepack import ch2fp
 
     try:
-        cp1, lines = _convert(ch_dir, ffmpeg_path, True)
+        cp1, lines = converted or _convert(ch_dir, ffmpeg_path, True)
     except ch2fp.NothingToPlay as exc:
         raise RuntimeError(f"Nothing to import from the Clone Hero song: {exc}")
     has_pro = any("pro_guitar" in s or "pro_bass" in s for s in lines)

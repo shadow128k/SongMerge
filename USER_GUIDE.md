@@ -34,7 +34,22 @@ SongMerge lines the songs up by comparing the two recordings all the way through
 3. Check **Process matching songs sequentially**.
 4. Choose the output folder and click **Merge Song(s)**.
 
-SongMerge matches songs by artist and title metadata. If more than one folder or PSARC matches, it asks you to choose. The displayed percentage is only a name match; it does not indicate audio alignment quality or drum-chart accuracy. Songs that fail or cannot be matched are reported, while batch processing continues where possible.
+SongMerge matches songs by artist and title. Songs that fail or cannot be matched are reported, while batch processing continues where possible.
+
+## Several versions of the same song
+
+If you have more than one Clone Hero version of a song, it is best to keep them all in your Clone Hero folder and choose that whole folder, not one song's folder. SongMerge compares every version with the Rocksmith recording and uses the best one:
+
+1. A version whose recording matches the Rocksmith one all the way through comes first.
+2. A version whose drums are plainly off the sound is avoided.
+3. Then the one with the most real guitar, bass and keys parts.
+4. If they are still about equal, the one with the closest drums, then separate instrument tracks, then more drum notes.
+
+The log lists each version, how well it fits and which one was used. Comparing takes extra time for each version. If you choose one song's own folder, SongMerge uses that version without comparing. If none of the versions match, the best of them is used and the song is marked "Check timing".
+
+The names must be close enough to match. Notes in brackets such as "(Live)" or "(Rock Band 2)" are ignored.
+
+If one Clone Hero song matches several Rocksmith files, SongMerge still asks you which Rocksmith file to use.
 
 ## Settings
 
@@ -75,10 +90,11 @@ Review converted songs in FeedBack, especially songs with tempo or time-signatur
 ## Troubleshooting
 
 - **No matching song found:** check that the Clone Hero folder has a chart file and that `song.ini` artist/title fields match the PSARC.
-- **Several matches appear:** choose the chart folder that represents the intended version. A 2x kick chart is a separate version; the name-match score does not rank its timing accuracy.
+- **SongMerge asks you to choose a Rocksmith file:** several of them match the Clone Hero song. The percentage shown is only how close the names are.
+- **You want a different Clone Hero version from the one SongMerge used:** choose that version's own folder and one Rocksmith file.
 - **Output already exists:** enable overwrite or select a different output folder.
 - **The drums are uniformly early or late:** use a small manual offset or fine nudge and inspect the result.
-- **The drums drift more as the song progresses:** this is not a simple offset problem. The two recordings are probably different versions; try another Clone Hero version of the song.
+- **The drums drift more as the song progresses:** this is not a simple offset problem. The two recordings are probably different versions; add another Clone Hero version of the song to your Clone Hero folder and convert it again.
 - **The Vocals arrangement is listed but appears blank in Song Editor:** this is expected for the notation-only vocal arrangement; use Karaoke Highway in the player to view lyrics and pitch targets.
 - **Karaoke Highway shows lyrics but no pitch targets:** confirm that the selected FeedPak includes pitched vocal events and that Karaoke Highway is the active visualization.
 

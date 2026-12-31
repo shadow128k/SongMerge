@@ -1,6 +1,7 @@
 
 """SongMerge backend: convert Rocksmith and merge Clone Hero Expert drums."""
 
+import hashlib
 import os
 import re
 import sys
@@ -41,7 +42,21 @@ def _match_normalize(value):
     return re.sub(r"\s+", " ", re.sub(r"[^\w\s]|_", " ", value)).strip()
 
 
+_VERSION_NOTE = re.compile(
+    r"\s*[(\[][^()\[\]]*\b(?:live|2x|1x|bass pedal|rock band|guitar hero|rb\d?|gh\w*|"
+    r"remaster(?:ed)?|version|cover|wavegroup|expert\+?)(?![^\W_])[^()\[\]]*[)\]]", re.IGNORECASE)
+
+
 def _metadata_score(artist_a, title_a, artist_b, title_b):
+    """Name similarity; a bracketed note such as "(live)" or "(Rock Band 2)" on
+    either side names a version, not another song."""
+    names = (artist_a, title_a, artist_b, title_b)
+    plain = tuple(_VERSION_NOTE.sub("", name or "") for name in names)
+    score = _name_score(*names)
+    return max(score, _name_score(*plain)) if plain != names else score
+
+
+def _name_score(artist_a, title_a, artist_b, title_b):
     """Conservative artist/title similarity for song-folder matching."""
     a_artist, b_artist = _match_normalize(artist_a), _match_normalize(artist_b)
     a_title, b_title = _match_normalize(title_a), _match_normalize(title_b)
@@ -200,6 +215,33 @@ def _list_psarc_files(path):
     return []
 
 
+def _same_files(ch_dir):
+    """Identifies copies of one Clone Hero version kept in several folders."""
+    marks = []
+    for name in sorted(os.listdir(ch_dir)):
+        path = os.path.join(ch_dir, name)
+        if name.lower() in ("notes.mid", "notes.chart"):
+            with open(path, "rb") as fh:
+                marks.append((name.lower(), hashlib.sha256(fh.read()).hexdigest()))
+        elif name.lower().endswith((".ogg", ".opus", ".mp3", ".wav")):
+            marks.append((name.lower(), os.path.getsize(path)))
+    return tuple(marks)
+
+
+def _versions(matches):
+    """Every different Clone Hero version of the matched song, best name first.
+    Which one is used is decided later, by the recordings (best_version)."""
+    if matches and matches[0]["score"] >= 0.92:
+        matches = [x for x in matches if x["score"] >= 0.92]
+    seen, folders = set(), []
+    for match in matches:
+        marks = _same_files(match["path"])
+        if marks not in seen:
+            seen.add(marks)
+            folders.append(match["path"])
+    return folders
+
+
 def _choose_match(kind, metadata, matches, resolver):
     if len(matches) == 1:
         return matches[0]["path"]
@@ -273,12 +315,12 @@ def _build_conversion_jobs(rs_inputs, ch_root, batch_mode, resolver, log_callbac
                 candidates.append({"path": ch_dir, "artist": ch_meta["artist"],
                                    "title": ch_meta["title"], "score": score})
         candidates.sort(key=lambda item: (-item["score"], item["path"].lower()))
-        selected = _choose_match("Clone Hero song folder", rs_meta or {}, candidates, resolver)
-        if selected:
-            jobs.append({"rs_path": rs_inputs[0], "ch_dir": selected})
+        versions = _versions(candidates)
+        if versions:
+            jobs.append({"rs_path": rs_inputs[0], "ch_dir": versions[0], "versions": versions})
         else:
             label = f"{rs_meta.get('artist', '')} — {rs_meta.get('title', os.path.basename(rs_inputs[0]))}"
-            failures.append({"label": label, "reason": "No unique Clone Hero match was selected.",
+            failures.append({"label": label, "reason": "No Clone Hero match found.",
                              "candidates": candidates})
         return jobs, failures
 
@@ -324,14 +366,13 @@ def _build_conversion_jobs(rs_inputs, ch_root, batch_mode, resolver, log_callbac
                     if not candidates and len(songs) > 1:
                         skipped += 1  # most of a bundle has no chart
                         continue
-                    selected = _choose_match("Clone Hero song folder", rs_meta,
-                                             candidates, resolver)
-                    if selected:
-                        jobs.append({"rs_path": psarc_path, "ch_dir": selected})
+                    versions = _versions(candidates)
+                    if versions:
+                        jobs.append({"rs_path": psarc_path, "ch_dir": versions[0],
+                                     "versions": versions})
                     else:
                         failures.append({"label": f"{rs_meta['artist']} — {rs_meta['title']}",
-                                         "reason": ("No Clone Hero match found." if not candidates
-                                                    else "Ambiguous match was not selected."),
+                                         "reason": "No Clone Hero match found.",
                                          "candidates": candidates})
             except Exception as exc:
                 failures.append({"label": os.path.basename(psarc_path), "reason": str(exc)})
@@ -464,7 +505,8 @@ def _archive_previous_output(out_path, log_callback):
     log_callback(f"Archived {moved} earlier item(s) from the output folder to: {archive_dir}")
 
 
-def _merge_with_clonepack(ch_dir, feedpak_path, output_path, config, log_callback):
+def _merge_with_clonepack(ch_dir, feedpak_path, output_path, config, log_callback,
+                          versions=(), progress=None):
     """SongMerge's own merge, built on clonepack."""
 
     if not os.path.isdir(ch_dir):
@@ -481,6 +523,10 @@ def _merge_with_clonepack(ch_dir, feedpak_path, output_path, config, log_callbac
     ffmpeg_path = _prepare_ffmpeg()
 
     log_callback("Starting Clone Hero merge (clonepack)...")
+    converted = None
+    if len(versions) > 1:
+        ch_dir, converted = songmerge_core.best_version(
+            versions, feedpak_path, ffmpeg_path, log_callback, progress)
     log_callback(f"Clone Hero folder: {ch_dir}")
     log_callback(f"Rocksmith package: {feedpak_path}")
     result = songmerge_core.merge(
@@ -488,6 +534,7 @@ def _merge_with_clonepack(ch_dir, feedpak_path, output_path, config, log_callbac
         manual_offset_ms=config.get("manual_offset_ms"),
         nudge_ms=config.get("nudge_ms", 0.0),
         include_vocals=bool(config.get("include_vocals", True)),
+        converted=converted,
     )
     log_callback(f"Created merged package: {result}")
     return result
@@ -608,7 +655,10 @@ def run_conversion(config, progress_callback, log_callback, on_complete):
 
                     step(0.4, "matching Clone Hero drums")
                     merged_path = _merge_with_clonepack(
-                        ch_dir, feedpak_path, final_path, config, log_callback
+                        ch_dir, feedpak_path, final_path, config, log_callback,
+                        job.get("versions", ()),
+                        lambda n, of: step(0.4 + 0.4 * (n - 1) / of,
+                                           f"comparing Clone Hero version {n} of {of}"),
                     )
                     step(1.0, "finished")
                     alternate_path = (
