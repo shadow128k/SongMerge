@@ -61,7 +61,9 @@ Rocksmith recording with one straight-line shift (steady offset plus slow
 drift), found by comparing the two recordings through the whole song. Lyrics and
 Lead/Bass note patterns are used when the recordings cannot be matched. There is
 no beat-grid warp and no snapping. If the speed difference itself changes slowly
-(an old tape), one gentle whole-song curve is used. When neither is supported the file name
+(an old tape), one gentle whole-song curve is used. Where the Rocksmith
+beat map itself wanders off the recording, its measure lines, guitar and bass
+notes and tone changes are moved back together. When no timing is supported the file name
 ends in `- Check timing`. Each output still needs listening and visual review.
 
 ## Credits and independence
