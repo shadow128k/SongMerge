@@ -7,7 +7,9 @@ Clone Hero timing is kept exactly as charted. The only thing SongMerge does to
 Clone Hero content is move it with ONE straight line (steady offset plus slow
 drift) onto the Rocksmith recording. No beat-grid warp, no grid snap. When no
 straight line fits but the recordings match all through the song at a slowly
-changing speed (an old tape), one gentle whole-song curve is used instead.
+changing speed (an old tape), one gentle whole-song curve is used instead. Two
+different recordings of the same arrangement are lined up beat by beat
+(measured_path), and only when the notes and the sound clearly agree on it.
 
 Two results:
   * Rocksmith base (default): the Rocksmith FeedPak plus Clone Hero drums, pro
@@ -503,7 +505,88 @@ def find_line(cp_files, rs_files, manual_offset_ms, log, ffmpeg_path=None):
             log(f"align    : part of the recording disagrees by up to {apart * 1000:.0f} ms. "
                 "TIMING CHECK RECOMMENDED")
             confident = False
+    if not confident and curves:
+        found = measured_path(cp_files, rs_files, curves[1])
+        if found:
+            a, b, path, share = found
+            log("align    : the recordings are different, but the songs are laid out the same; "
+                f"lined up measure by measure ({share * 100:.0f}% of guitar and bass notes agree)")
+            return a, b, path, True, "measures"
     return a, b, 0.0, confident, how
+
+
+def measured_path(cp_files, rs_files, curve, reach=40, sections=6):
+    """Another recording of the same arrangement: put Clone Hero beat n + k on
+    Rocksmith beat n. Returns (a, b, (times, extra offsets), agreement) or None.
+
+    The guitar and bass notes choose k, the sound at the drum hits must choose
+    the same one, and every part of the song must agree with it: a version that
+    leaves out a section fits somewhere else after the gap."""
+    if any("song_timeline.json" not in f for f in (cp_files, rs_files)) \
+            or "drum_tab_drums.json" not in cp_files:
+        return None
+    ch, rs = (np.unique([float(x["time"]) for x in
+                         json.loads(f["song_timeline.json"].decode("utf-8")).get("beats") or []])
+              for f in (cp_files, rs_files))
+    join = lambda parts: np.unique(np.concatenate([np.array(v, dtype=float) for v in parts] + [[]]))
+    notes = np.sort(np.concatenate([np.array(v, dtype=float) for v in _part_times(
+        cp_files, ("lead", "rhythm", "bass")).values()] + [[]]))
+    theirs = join(_part_times(rs_files, _guitar_ids(rs_files)).values())
+    hits = np.unique([float(x["t"]) for x in
+                      json.loads(cp_files["drum_tab_drums.json"].decode("utf-8"))["hits"]])
+    if min(len(ch), len(rs), len(notes), len(theirs), len(hits)) < 50:
+        return None
+    count = np.arange(len(rs))
+    note_beat, hit_beat = (np.interp(x, ch, np.arange(len(ch))) for x in (notes, hits))
+    part = np.arange(len(notes)) * sections // len(notes)
+    shifts, by_part, sound = list(range(-reach, reach + 1)), [], []
+    for k in shifts:
+        at = note_beat - k
+        t = np.interp(at, count, rs)
+        i = np.clip(np.searchsorted(theirs, t), 1, len(theirs) - 1)
+        agree = ((np.minimum(np.abs(theirs[i] - t), np.abs(t - theirs[i - 1])) <= 0.04)
+                 & (at >= 0) & (at <= len(rs) - 1))
+        by_part.append([agree[part == n].mean() for n in range(sections)] + [agree.mean()])
+        at = hit_beat - k
+        inside = (at >= 0) & (at <= len(rs) - 1)
+        if inside.mean() < 0.8:
+            sound.append(-np.inf)
+            continue
+        # attack_curve reads 24 ms early.
+        i = np.round((np.interp(at[inside], count, rs) - 0.024) / _HOP_S).astype(int)
+        i = np.clip(i, 8, len(curve) - 9)
+        sound.append(np.mean([curve[i + j].mean() for j in range(-8, 9, 2)]))
+    by_part = np.array(by_part)
+    share = by_part[:, -1]
+    best = int(share.argmax())
+    pieces = by_part[best, :-1]
+    if (share[best] < 0.85 or share[best] - np.delete(share, best).max() < 0.08
+            or int(np.argmax(sound)) != best or pieces.min() < 0.7
+            or np.any(pieces < by_part[:, :-1].max(axis=0) - 0.05)):
+        return None
+    k = shifts[best]
+    at = hit_beat - k
+    drums = np.interp(at[(at >= 0) & (at <= len(rs) - 1)], count, rs)
+    lags = [_note_lag(curve, drums[(drums >= t) & (drums < t + 20.0)])
+            for t in np.arange(0.0, drums[-1], 20.0)]
+    lags = [x for x in lags if x]
+    if len(lags) < 5 or np.mean([x[1] >= 2.0 and abs(x[0]) <= 35 for x in lags]) < 0.9:
+        return None
+    first, last = max(0, k), min(len(ch), len(rs) + k)
+    times, there = ch[first:last], rs[first - k:last - k]
+    # The first and last beats can be marked differently; run on steadily there.
+    speed = np.diff(there) / np.diff(times)
+    odd = np.flatnonzero(np.abs(speed / np.median(speed) - 1.0) > 0.1)
+    edge = len(times) // 10
+    if np.any((odd >= edge) & (odd < len(speed) - edge)):
+        return None
+    start = int(odd[odd < edge].max()) + 1 if np.any(odd < edge) else 0
+    stop = int(odd[odd >= edge].min()) + 1 if np.any(odd >= edge) else len(times)
+    times, there = times[start:stop], there[start:stop]
+    slope, a = np.polyfit(times, there, 1)
+    b = slope - 1.0
+    return (float(a), float(b), (times.tolist(), (there - times - a - b * times).tolist()),
+            float(share[best]))
 
 
 def _line_from_notes(cp_files, rs_files, log, ffmpeg_path):
@@ -812,7 +895,7 @@ def _judge_version(converted, rs_files, ffmpeg_path):
     a, b, c, confident, how = find_line(cp, rs_files, None, lambda _line: None, ffmpeg_path)
     to_rs, to_cp = time_maps(a, b, c)
     pro = any("pro_guitar" in s or "pro_bass" in s for s in lines)
-    if confident:
+    if confident and how != "measures":
         _, to_rs = steady_parts(rs_files, cp, to_rs, ffmpeg_path, lambda _line: None,
                                 to_cp if pro else None)
     hits = np.array([])
@@ -879,7 +962,7 @@ def merge(ch_dir, rs_feedpak_path, output_path, ffmpeg_path, log,
     # Wandering notes are judged before the user's nudge, which must survive.
     to_rs, to_cp = time_maps(a, b, c)
     steady_to_rs, steady_cp = to_rs, None
-    if confident and how != "manual":
+    if confident and how not in ("manual", "measures"):
         rs_files, steady_to_rs = steady_parts(rs_files, cp1, to_rs, ffmpeg_path, log,
                                               to_cp if has_pro else None)
         if steady_to_rs is not to_rs:
@@ -901,7 +984,9 @@ def merge(ch_dir, rs_feedpak_path, output_path, ffmpeg_path, log,
         log("result   : Clone Hero base (pro parts found); Rocksmith parts added where missing")
     else:
         files = _rocksmith_base(cp1, rs_files, a, b, notes_to_rs, log, include_vocals, c)
-        if how != "none":     # with no offset at all the tracks could not line up
+        if how == "measures":
+            log("tracks   : left out; they are from the other recording")
+        elif how != "none":     # with no offset at all the tracks could not line up
             _add_separate_tracks(cp1, files, a, b, ffmpeg_path, log, c)
         log("result   : Rocksmith base with Clone Hero parts, tracks and extras")
     _write_zip(output_path, files)

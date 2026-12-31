@@ -25,7 +25,7 @@ SongMerge writes one final `.feedpak` per processed song to the output folder. I
 
 Five-button guitar, bass and keys are left out. Extra versions of a Rocksmith part are named "Alt. Lead" or "Bonus Lead". The genre and chart makers are passed on when the song files name them.
 
-SongMerge lines the songs up by comparing the two recordings all the way through. If they cannot be matched (a live version or a different edit) it uses the lyrics and notes instead. When it is still unsure, the filename ends in `- Check timing`. Review that song's drum alignment in FeedBack; the suffix flags timing uncertainty, not a percentage compatibility rating. Bass support may be unavailable on a song without causing this warning.
+SongMerge lines the songs up by comparing the two recordings all the way through. If they cannot be matched (a live version or a different edit) it uses the lyrics, notes and measures instead. When it is still unsure, the filename ends in `- Check timing`. Review that song's drum alignment in FeedBack; the suffix flags timing uncertainty, not a percentage compatibility rating. Bass support may be unavailable on a song without causing this warning.
 
 ## Convert a batch
 
@@ -97,6 +97,8 @@ To sing along in FeedBack, open the song in the player and choose **Karaoke High
 
 Clone Hero timing is moved onto the Rocksmith recording with one straight-line shift: a steady offset plus a slow drift. SongMerge finds that line by comparing the two recordings through the whole song, and falls back to lyrics and Lead/Bass notes when they cannot be matched. If the speed difference itself changes slowly through the song, it uses one gentle curve for the whole song instead. Notes are not snapped to a grid.
 
+If the two recordings are different (a re-recording, or one that plays faster) but the song is laid out the same, SongMerge lines them up measure by measure instead. It only does this when the guitar and bass notes and the drum sound clearly agree all the way through. The separate instrument tracks are then left out, because they belong to the other recording. A re-recording can have slightly different drum fills, so listen to these songs.
+
 Sometimes the notes themselves wander off the recording, on the Rocksmith or the Clone Hero side. When the recording clearly shows which side is wrong, SongMerge moves that side back onto it: measure lines, guitar, bass and tone changes for Rocksmith; drums and other Clone Hero notes for Clone Hero. The log then says "steadied" and gives the times.
 
 Review converted songs in FeedBack, especially songs with tempo or time-signature changes. The audio and guide comparisons are timing aids; they are not a guarantee that every drum note is correct. Manual offset/nudge controls can help with a uniform shift, but they cannot repair section-by-section drift.
@@ -117,5 +119,5 @@ Review converted songs in FeedBack, especially songs with tempo or time-signatur
 ## Current limits
 
 - Five-button guitar, bass and keys are not included.
-- Songs with uncertain timing, such as live versions or different edits, are only flagged, not fixed.
+- Songs with uncertain timing, such as most live versions and different edits, are only flagged, not fixed.
 - The packaged app has been smoke-checked for startup, conversion, sequential matching, and multiple-match selection. Separate UI checks are still needed for overwrite prompts, and manual offset/nudge entry.
