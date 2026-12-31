@@ -7,7 +7,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, scrolledtext
 import backend
 
-VERSION = "v0.3.0"
+VERSION = "v0.3.1"
 
 selected_rs_paths = []
 browse_display_text = ""

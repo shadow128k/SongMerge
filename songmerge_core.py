@@ -479,10 +479,47 @@ def merge(ch_dir, rs_feedpak_path, output_path, ffmpeg_path, log,
     return output_path
 
 
+_GENRE_WORDS = {"poprock": "Pop Rock", "numetal": "Nu Metal", "rnb": "R&B",
+                "hiphop": "Hip-Hop", "hiphoprap": "Hip-Hop/Rap"}
+
+
+def tidy_genre(raw):
+    """One spelling per genre, so FeedBack's genre list has no near-duplicates."""
+    text = " ".join(str(raw or "").split())
+    if text.lower() in ("", "none", "unknown", "unknown genre", "other", "n/a"):
+        return None
+    known = _GENRE_WORDS.get(re.sub(r"[^a-z0-9]", "", text.lower().replace("&", "n")))
+    return known or (text.title() if text == text.lower() else text)
+
+
+def _add_details(manifest, ini, rs_manifest):
+    """Genre and chart credits, in the fields FeedBack's library reads."""
+    genre = tidy_genre(ini.get("genre"))
+    if genre:
+        manifest["genres"] = [genre]
+    authors = [a for a in rs_manifest.get("authors") or [] if isinstance(a, dict)]
+    charter = " ".join(str(ini.get("charter") or ini.get("frets") or "").split())
+    if charter.lower() not in ("", "none", "unknown", "unknown charter") and \
+            charter.lower() not in {str(a.get("name")).lower() for a in authors}:
+        authors.append({"name": re.sub(r"\s*,\s*", ", ", charter), "role": "charter"})
+    if authors:
+        manifest["authors"] = authors
+
+
 def _order_arrangements(manifest):
     """FeedBack's library re-sorts arrangements by name (Lead, Combo, Rhythm,
     Bass, then the rest) but plays them by manifest position. Keep the manifest
     in that same order, or an instrument button starts the wrong part."""
+    # FeedBack lists a plain "drums" entry but never loads it (the drum chart is
+    # the song's own drum_tab), which shifts every later part by one. The score
+    # entry has the same notes and does load, so it alone is listed, as "Drums".
+    parts = manifest.get("arrangements", [])
+    if any(a.get("id") == "drums_score" for a in parts):
+        parts = [a for a in parts if a.get("id") != "drums"]
+        for part in parts:
+            if part.get("id") == "drums_score":
+                part["name"] = "Drums"
+        manifest["arrangements"] = parts
     prio = {"Lead": 0, "Combo": 1, "Rhythm": 2, "Bass": 3}
     manifest["arrangements"] = sorted(
         manifest.get("arrangements", []), key=lambda a: prio.get(a.get("name"), 99))
@@ -623,6 +660,7 @@ def _rocksmith_base(cp, rs, a, b, to_rs, log, include_vocals=True):
         added.append("vocals")
     extras = _extras(cp, files, manifest, to_rs)
     _order_arrangements(manifest)
+    _add_details(manifest, cp_manifest.get("x_clonehero_ini") or {}, _manifest(rs))
     manifest["x_clonehero_base"] = False
     manifest["x_clonehero_to_rocksmith_shift"] = {
         "offset_s": round(a, 4), "drift_ms_per_s": round(b * 1000.0, 4)}
@@ -669,6 +707,7 @@ def _clone_hero_base(ch_dir, ffmpeg_path, cp_with_five, rs, a, b, to_cp, log):
         manifest["arrangements"].append(entry)
         added.append(arr_id)
     _order_arrangements(manifest)
+    _add_details(manifest, manifest.get("x_clonehero_ini") or {}, rs_manifest)
     for stem in manifest.get("stems", []):
         stem["default"] = "on"      # see _add_separate_tracks: all off would be silent
     manifest["x_clonehero_base"] = True

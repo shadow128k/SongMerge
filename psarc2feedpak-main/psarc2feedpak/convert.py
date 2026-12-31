@@ -334,6 +334,45 @@ def _manifest_yaml(meta, arrangements, stems, extras):
     return "\n".join(lines) + "\n"
 
 
+def _extra_rank(attrs):
+    """0 for the main version of a part, 1 for an alternate, 2 for a bonus."""
+    props = attrs.get("ArrangementProperties") or {}
+    if props.get("bonusArr"):
+        return 2
+    return 0 if props.get("represent", 1) == 1 else 1
+
+
+def _extra_name(name, attrs, number, used):
+    """Name for a second part called the same: "Alt. Lead" or "Bonus Lead".
+
+    FeedBack knows exactly those spellings (Lead, Rhythm, Bass); anything it
+    would not recognise keeps a plain number."""
+    props = attrs.get("ArrangementProperties") or {}
+    kind = name
+    if name == "Combo":
+        kind = ("Lead" if props.get("pathLead") else
+                "Rhythm" if props.get("pathRhythm") else name)
+    if kind in ("Lead", "Rhythm", "Bass"):
+        better = ("Bonus " if props.get("bonusArr") else "Alt. ") + kind
+        if better not in used:
+            return better
+    return f"{name} {number}"
+
+
+def _chart_author(files):
+    """Who made the chart, from the toolkit note most custom songs carry."""
+    for name, blob in files.items():
+        if Path(name).name != "toolkit.version":
+            continue
+        for line in blob.decode("utf-8", "replace").splitlines():
+            key, _, value = line.partition(":")
+            value = value.strip()
+            if key.strip().lower() == "package author" and value \
+                    and value.lower() != "custom song creator":
+                return value
+    return None
+
+
 def _identify(files):
     """Sort the extracted files into songs / manifest attributes / audio / art."""
     songs, attrs = {}, {}
@@ -352,7 +391,7 @@ def _identify(files):
 
 
 def convert_song(song_key, songs, attrs, wems, dds, out_path, out_dir, *,
-                 keep_dir=False, options=None, log=print):
+                 keep_dir=False, options=None, log=print, author=None):
     """Convert a single song to feedpak format."""
     t0 = time.perf_counter()
     opt = options or Options()
@@ -372,7 +411,8 @@ def convert_song(song_key, songs, attrs, wems, dds, out_path, out_dir, *,
             meta_attrs = a
     if not playable:
         raise ConversionError("no playable arrangements in this psarc")
-    playable.sort(key=lambda p: _ARR_SORT.get(p[3].lower(), 9))
+    playable.sort(key=lambda p: (_ARR_SORT.get(p[3].lower(), 9), p[3].lower(),
+                                 _extra_rank(p[2])))
     meta_attrs = meta_attrs or {}
 
     meta = {
@@ -427,7 +467,8 @@ def convert_song(song_key, songs, attrs, wems, dds, out_path, out_dir, *,
         arr_id = name.lower().replace(" ", "_")
         seen_ids[arr_id] = seen_ids.get(arr_id, 0) + 1
         if seen_ids[arr_id] > 1:
-            name = f"{name} {seen_ids[arr_id]}"
+            name = _extra_name(name, a, seen_ids[arr_id],
+                               {m["name"] for m in manifest_arrs})
             arr_id = f"{arr_id}_{seen_ids[arr_id]}"
         arr = _arrangement(song, name, include_phrases=opt.include_phrases)
         tones = _tones(song, a)
@@ -457,6 +498,13 @@ def convert_song(song_key, songs, attrs, wems, dds, out_path, out_dir, *,
         if "phrases" in arr:
             counts += f", {len(song.levels)} difficulty levels"
         log(f"  {arr_id:<9} {tune:<14} {counts}")
+
+    # FeedBack's library lists parts in this order but opens them by position.
+    order = {"Lead": 0, "Combo": 1, "Rhythm": 2, "Bass": 3}
+    manifest_arrs.sort(key=lambda m: order.get(m["name"], 99))
+    if author:
+        extras["authors"] = json.dumps([{"name": author, "role": "charter"}],
+                                       ensure_ascii=False)
 
     dump(timeline, "song_timeline.json")
     extras["song_timeline"] = "song_timeline.json"
@@ -647,7 +695,8 @@ def convert(psarc_path, out_path=None, *, out_dir=None, keep_dir=False,
 
         written.append(convert_song(key, group, group_attrs, song_wems, song_dds,
                                     out_path, out_dir, keep_dir=keep_dir,
-                                    options=options, log=log))
+                                    options=options, log=log,
+                                    author=None if bundle else _chart_author(files)))
 
     if not written:
         raise ConversionError("no playable arrangements in this psarc")
