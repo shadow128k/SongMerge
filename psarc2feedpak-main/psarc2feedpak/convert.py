@@ -253,7 +253,14 @@ def _timeline(song):
 
 
 def _tones(song, attrs):
-    if not song.tones:
+    """Tone switches plus each tone's full gear settings.
+
+    "definitions" holds the manifest's own tone objects unchanged (GearList with
+    amp, cabinet, pedals, racks and knob values); FeedBack's Rig Builder reads
+    them. A part that never switches tone still has a base tone and settings.
+    """
+    definitions = [t for t in attrs.get("Tones") or [] if isinstance(t, dict)]
+    if not song.tones and not definitions:
         return None
     letters = "ABCD"
     changes = []
@@ -263,6 +270,8 @@ def _tones(song, attrs):
     tones = {"changes": changes}
     if attrs.get("Tone_Base"):
         tones["base"] = attrs["Tone_Base"]
+    if definitions:
+        tones["definitions"] = definitions
     return tones
 
 

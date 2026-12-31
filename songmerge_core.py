@@ -357,6 +357,13 @@ def _clone_hero_base(ch_dir, ffmpeg_path, cp_with_five, rs, a, b, to_cp, log):
             share = _match_share(_onsets(cp_arr), [to_cp(t) for t in _onsets(data)])
             log(f"part check: {arr_id}: {share * 100:.0f}% of Clone Hero notes have a "
                 "Rocksmith note within 40 ms")
+            # The Clone Hero part has no tones; keep the Rocksmith ones on it.
+            if data.get("tones") and not cp_arr.get("tones"):
+                _move(data["tones"].get("changes"), to_cp, grow)
+                cp_arr["tones"] = data["tones"]
+                base[f"arrangements/{arr_id}.json"] = json.dumps(
+                    cp_arr, separators=(",", ":")).encode("utf-8")
+                log(f"tones    : {arr_id}: Rocksmith tones kept on the Clone Hero part")
             continue
         _move(data, to_cp, grow)
         name = f"arrangements/{arr_id}.json"
