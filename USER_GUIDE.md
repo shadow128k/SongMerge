@@ -1,6 +1,6 @@
 # SongMerge User Guide
 
-SongMerge converts a Rocksmith PSARC into a FeedPak, then adds the drum chart from a matching Clone Hero song folder. The output keeps the Rocksmith audio, arrangements, timeline and metadata, and adds the Clone Hero drums.
+SongMerge combines a Rocksmith PSARC and its matching Clone Hero song folder into one FeedPak with every playable part from both.
 
 ## Before you start
 
@@ -23,7 +23,7 @@ SongMerge writes one final `.feedpak` per processed song to the output folder. I
 - Clone Hero: drums, pro keys, vocal sheet music, pro guitar and bass, and the separate instrument tracks when the song has them.
 - When both have the same guitar or bass part you get both; the Rocksmith one is named, for example, "Lead (Rocksmith)".
 
-Five-button guitar, bass and keys are left out.
+Five-button guitar, bass and keys are left out. Extra versions of a Rocksmith part are named "Alt. Lead" or "Bonus Lead". The genre and chart makers are passed on when the song files name them.
 
 SongMerge lines the songs up by comparing the two recordings all the way through. If they cannot be matched (a live version or a different edit) it uses the lyrics and notes instead. When it is still unsure, the filename ends in `- Check timing`. Review that song's drum alignment in FeedBack; the suffix flags timing uncertainty, not a percentage compatibility rating. Bass support may be unavailable on a song without causing this warning.
 
@@ -65,7 +65,7 @@ To sing along in FeedBack, open the song in the player and choose **Karaoke High
 
 ## Alignment notes
 
-SongMerge estimates alignment from the chart timing and available song evidence, including lyrics and audio. It also uses corresponding Rocksmith Lead/Bass guides when both guide comparisons agree with sufficient confidence. For each Expert drum merge, a final fine-grid snap uses the local Rocksmith beat timeline, even when Bass matching is unavailable. Bass matches can support timing before that final snap. Not every chart has usable or unambiguous alignment evidence.
+Clone Hero timing is kept exactly as charted and moved onto the Rocksmith recording with one straight-line shift: a steady offset plus a slow drift. SongMerge finds that line by comparing the two recordings through the whole song, and falls back to lyrics and Lead/Bass notes when they cannot be matched. Notes are never moved one by one or snapped to a grid.
 
 Review converted songs in FeedBack, especially songs with tempo or time-signature changes. The audio and guide comparisons are timing aids; they are not a guarantee that every drum note is correct. Manual offset/nudge controls can help with a uniform shift, but they cannot repair section-by-section drift.
 
@@ -75,12 +75,12 @@ Review converted songs in FeedBack, especially songs with tempo or time-signatur
 - **Several matches appear:** choose the chart folder that represents the intended version. A 2x kick chart is a separate version; the name-match score does not rank its timing accuracy.
 - **Output already exists:** enable overwrite or select a different output folder.
 - **The drums are uniformly early or late:** use a small manual offset or fine nudge and inspect the result.
-- **The drums drift more as the song progresses:** this is not a simple offset problem. The song's beat/tempo map needs review.
+- **The drums drift more as the song progresses:** this is not a simple offset problem. The two recordings are probably different versions; try another Clone Hero version of the song.
 - **The Vocals arrangement is listed but appears blank in Song Editor:** this is expected for the notation-only vocal arrangement; use Karaoke Highway in the player to view lyrics and pitch targets.
 - **Karaoke Highway shows lyrics but no pitch targets:** confirm that the selected FeedPak includes pitched vocal events and that Karaoke Highway is the active visualization.
 
 ## Current limits
 
-- SongMerge merges Expert drums only.
-- Alignment can be unreliable on charts with weak audio matches or missing/incorrect meter and tempo maps.
+- Five-button guitar, bass and keys are not included.
+- Songs with uncertain timing, such as live versions or different edits, are only flagged, not fixed.
 - The packaged app has been smoke-checked for startup, conversion, sequential matching, and multiple-match selection. Separate UI checks are still needed for overwrite prompts, and manual offset/nudge entry.

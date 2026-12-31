@@ -1,10 +1,11 @@
 # SongMerge
 
-SongMerge converts Rocksmith PSARC songs into FeedPak packages and adds the
-drum chart from a matching Clone Hero song folder (plus star power, solo and
-fill markers). It keeps the Rocksmith audio, arrangements, timeline and
-metadata. When the Clone Hero song has pro guitar or bass, the Clone Hero
-FeedPak becomes the base and any Rocksmith part it lacks is added.
+SongMerge combines a Rocksmith PSARC song and its matching Clone Hero song into
+one FeedPak with every playable part from both: Rocksmith guitar and bass with
+full tone settings, and Clone Hero drums, pro keys, vocal sheet music, pro
+guitar and bass, separate instrument tracks, star power, solo and fill markers.
+Five-button guitar, bass and keys are left out. When the Clone Hero song has pro
+guitar or bass, its FeedPak becomes the base and the Rocksmith parts are added.
 
 The Windows app supports single-song and batch processing, matching song
 folders by metadata, automatic and manual alignment controls, output
@@ -57,10 +58,10 @@ steps in [BUILDING.md](BUILDING.md):
 
 Clone Hero timing is kept exactly as charted. SongMerge moves it onto the
 Rocksmith recording with one straight-line shift (steady offset plus slow
-drift). If the two recordings are identical the offset is exact; otherwise it
-is fitted from lyrics and Lead/Bass note patterns. There is no beat-grid warp
-and no snapping. When no steady line is supported the file name ends in
-`- Check timing`. Each output still needs listening and visual review.
+drift), found by comparing the two recordings through the whole song. Lyrics and
+Lead/Bass note patterns are used when the recordings cannot be matched. There is
+no beat-grid warp and no snapping. When no steady line is supported the file name
+ends in `- Check timing`. Each output still needs listening and visual review.
 
 ## Credits and independence
 
