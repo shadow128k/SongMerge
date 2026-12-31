@@ -146,7 +146,10 @@ def _chord(n, song):
                 note["vb"] = True
             for key, bit in (("ho", sng.HAMMERON), ("po", sng.PULLOFF),
                              ("pm", sng.PALMMUTE), ("mt", sng.MUTE),
-                             ("fhm", sng.FRETHANDMUTE), ("ac", sng.ACCENT)):
+                             ("fhm", sng.FRETHANDMUTE), ("ac", sng.ACCENT),
+                             ("hm", sng.HARMONIC), ("hp", sng.PINCHHARMONIC),
+                             ("tr", sng.TREMOLO), ("tp", sng.TAP),
+                             ("ln", sng.LINKNEXT), ("ig", sng.IGNORE)):
                 if cn.mask[s] & bit:
                     note[key] = True
             if cn.bends[s].count > 0:
@@ -155,6 +158,15 @@ def _chord(n, song):
                 note["bnv"] = [{"t": _r(max(0.0, b.time - n.time)), "v": _r(b.step)}
                                for b in vals]
         notes.append(note)
+
+    # Most chords carry these on the chord itself, not per string. The strings
+    # win when any of them has its own flag.
+    for key, bit in (("pm", sng.PALMMUTE), ("mt", sng.MUTE),
+                     ("fhm", sng.FRETHANDMUTE), ("ac", sng.ACCENT),
+                     ("tr", sng.TREMOLO), ("ig", sng.IGNORE)):
+        if n.mask & bit and not any(key in note for note in notes):
+            for note in notes:
+                note[key] = True
 
     out = {"t": _r(n.time), "id": int(n.chordId), "notes": notes}
     if n.mask & sng.HIGHDENSITY:
