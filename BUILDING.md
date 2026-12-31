@@ -44,4 +44,4 @@ onedir app first, then:
 & "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" installer\SongMerge.iss
 ```
 
-The result is `dist\installer\SongMerge-Setup-0.2.2.exe`.
+The result is `dist\installer\SongMerge-Setup-0.3.0.exe`.

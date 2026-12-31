@@ -17,9 +17,15 @@ SongMerge converts a Rocksmith PSARC into a FeedPak, then adds the drum chart fr
 4. Leave the alignment fields blank/zero for automatic alignment.
 5. Click **Merge Song(s)** and review the progress log and completion message.
 
-SongMerge writes one final `.feedpak` per processed song to the output folder. It does not leave a separate Rocksmith-only intermediate package there, and it does not add a `+ch` suffix. Clone Hero Expert drums are included; Clone Hero guitar, bass, keys and other arrangements are not imported.
+SongMerge writes one final `.feedpak` per processed song to the output folder. It does not leave a separate Rocksmith-only intermediate package there, and it does not add a `+ch` suffix. Every playable part from both songs is included:
 
-When SongMerge cannot establish a dependable automatic timing map—for example, the beat maps disagree strongly and no reliable whole-song guide fit is found—the filename ends in `- Check timing`. Review that song's drum alignment in FeedBack; the suffix flags timing uncertainty, not a percentage compatibility rating. Bass support may be unavailable on a song without causing this warning.
+- Rocksmith: all guitar and bass parts, with full tone settings and chord details.
+- Clone Hero: drums, pro keys, vocal sheet music, pro guitar and bass, and the separate instrument tracks when the song has them.
+- When both have the same guitar or bass part you get both; the Rocksmith one is named, for example, "Lead (Rocksmith)".
+
+Five-button guitar, bass and keys are left out.
+
+SongMerge lines the songs up by comparing the two recordings all the way through. If they cannot be matched (a live version or a different edit) it uses the lyrics and notes instead. When it is still unsure, the filename ends in `- Check timing`. Review that song's drum alignment in FeedBack; the suffix flags timing uncertainty, not a percentage compatibility rating. Bass support may be unavailable on a song without causing this warning.
 
 ## Convert a batch
 

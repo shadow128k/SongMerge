@@ -487,6 +487,7 @@ def _merge_with_clonepack(ch_dir, feedpak_path, output_path, config, log_callbac
         ch_dir, feedpak_path, output_path, ffmpeg_path, log_callback,
         manual_offset_ms=config.get("manual_offset_ms"),
         nudge_ms=config.get("nudge_ms", 0.0),
+        include_vocals=bool(config.get("include_vocals", True)),
     )
     log_callback(f"Created merged package: {result}")
     return result
