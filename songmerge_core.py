@@ -328,6 +328,23 @@ def audio_line(ch, rs, a, b, search_s=0.4, half_s=8.0, step_s=5.0, tolerance=0.0
             "spread_ms": float(np.percentile(np.abs(y[near] - icpt - slope * x[near]), 90) * 1000)}
 
 
+def matched_line(ch, rs, a, b, search_s=0.4):
+    """audio_line, then once more with the found speed difference taken out.
+
+    A large speed difference smears each 16 s window and hides good matches."""
+    line = audio_line(ch, rs, a, b, search_s)
+    if not line or (line["share"] >= 0.9 and abs(line["b"]) < 0.001):
+        return line
+    speed = 1.0 + line["b"]
+    even = np.interp(np.arange(int(len(ch) * speed)) / speed, np.arange(len(ch)), ch)
+    again = audio_line(even, rs, line["a"], 0.0)
+    if not again or again["share"] < line["share"]:
+        return line
+    # rs = u + a2 + b2*u with u = t * speed
+    again["b"] = speed * (1.0 + again["b"]) - 1.0
+    return again
+
+
 def _accepted(line):
     return bool(line) and line["share"] >= 0.75 and line["span"] >= 0.75
 
@@ -347,13 +364,13 @@ def find_line(cp_files, rs_files, manual_offset_ms, log, ffmpeg_path=None):
     line = None
     rough = curve_offset(*curves) if curves else None
     if rough:
-        line = audio_line(*curves, rough[0], 0.0, search_s=0.8)
+        line = matched_line(*curves, rough[0], 0.0, search_s=0.8)
     notes = None
     if not (_accepted(line) and line["share"] >= 0.9):
         # Looped music can match one loop out, so also start from the other evidence.
         notes = _line_from_notes(cp_files, rs_files, log, ffmpeg_path)
         if curves and notes[3] != "none":
-            second = audio_line(*curves, notes[0], notes[1])
+            second = matched_line(*curves, notes[0], notes[1])
             if second and (line is None or second["share"] > line["share"]):
                 line = second
     if _accepted(line):
