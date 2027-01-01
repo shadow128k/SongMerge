@@ -14,7 +14,7 @@ import numpy as np
 
 import backend
 
-VERSION = "v0.4.0"
+VERSION = "v0.4.1"
 
 BG, PANEL, FIELD, RAISED, HOVER = "#15181E", "#1D2129", "#12151A", "#2C323D", "#3A4250"
 TEXT, SOFT, FAINT, EDGE = "#ECEFF4", "#C3CAD6", "#9AA3B2", "#5B6576"
@@ -321,8 +321,10 @@ def start_conversion():
     ch_path = ch_entry.get().strip('"').strip("'")
     out_path = out_entry.get().strip('"').strip("'")
 
-    if not rs_paths:
-        messagebox.showerror("SongMerge", "Please choose your Rocksmith songs or folder.")
+    if not rs_paths and not without_rocksmith_var.get():
+        messagebox.showerror("SongMerge", "Please choose your Rocksmith songs or folder.\n\n"
+                             "To make Pro Guitar songs on their own, leave it empty and tick "
+                             "\"Songs without Rocksmith\".")
         return
     missing = [path for path in rs_paths if not os.path.exists(path)]
     if missing:
@@ -351,7 +353,6 @@ def start_conversion():
 
     config = {
         "rs_paths": rs_paths,
-        "rs_path": rs_paths[0],
         "ch_path": ch_path,
         "out_path": out_path,
         "stems": stems_var.get(),
@@ -364,7 +365,9 @@ def start_conversion():
         "archive_previous": archive_var.get(),
         "manual_offset_ms": manual_offset_ms,
         "nudge_ms": nudge_ms,
-        "batch_mode": batch_mode,
+        "batch_mode": batch_mode or not rs_paths,
+        # With hand-picked Rocksmith files the rest of the library is not wanted.
+        "without_rocksmith": without_rocksmith_var.get() and all(map(os.path.isdir, rs_paths)),
         "match_resolver": resolve_match_dialog,
         "song_done": lambda *about: root.after(0, song_finished, *about),
         "stop": stop_wanted,
@@ -698,6 +701,7 @@ normalize_audio_var = tickbox(song_column, "Even loudness", True)
 include_vocals_var = tickbox(song_column, "Vocals", True)
 words(file_column, "Files", 16, True).pack(anchor="w", pady=(0, px(4)))
 batch_mode_var = tickbox(file_column, "Merge all matching songs", True)
+without_rocksmith_var = tickbox(file_column, "Songs without Rocksmith", False)
 overwrite_var = tickbox(file_column, "Replace songs already made", False)
 archive_var = tickbox(file_column, "Archive older songs first", False)
 # Extras from the animated drummer, still being tried out.

@@ -37,6 +37,20 @@ SongMerge lines the songs up by comparing the two recordings all the way through
 
 SongMerge matches songs by artist and title. Songs that fail or cannot be matched are reported, while batch processing continues where possible.
 
+## Songs without Rocksmith
+
+Some Clone Hero and Rock Band 3 songs have Pro Guitar or Pro Bass: real strings and frets. SongMerge can make these into songs on their own.
+
+1. Tick **Songs without Rocksmith**.
+2. Choose your Clone Hero, Rock Band or Guitar Hero folder.
+3. Choose your Rocksmith folder to make only the songs that are not in it, as well as the normal merges. Or leave the Rocksmith box empty to make every song that has Pro Guitar or Pro Bass.
+4. Click **Merge songs**.
+
+- These songs have no Rocksmith tones, and use the Clone Hero recording.
+- A song already made with Rocksmith parts is never replaced by one without them.
+- If you pick single Rocksmith files instead of a folder, this option does nothing.
+- Most of these charts do not say how the guitar is tuned. SongMerge works out Drop D from the chords when it is clear, and otherwise uses standard tuning. The finished list tells you when that happened. If a song sounds wrong against the recording, the tuning is the first thing to check.
+
 ## Rock Band and Guitar Hero songs
 
 SongMerge can also use songs made for the Rock Band and Guitar Hero games:
@@ -94,6 +108,7 @@ A constant offset can correct a song that is uniformly early or late. If the dru
 - **Rocksmith audio** is checked by default and includes Rocksmith audio in the package.
 - **Even loudness** is checked by default and sets every song to the same loudness (-16 LUFS, -1 dBTP). Uncheck it to keep the source loudness.
 - **Merge all matching songs** is checked by default. Every chosen Rocksmith song that has a match is merged, one after another.
+- **Songs without Rocksmith** is off by default. See "Songs without Rocksmith" above.
 - **Archive older songs first** is off by default. When checked, everything in the output folder, including subfolders, is first moved to an Archive folder beside it.
 - **Replace songs already made** is off by default. If an output name already exists, the conversion stops for that song. Check this option to replace it.
 
@@ -137,5 +152,6 @@ Review converted songs in FeedBack, especially songs with tempo or time-signatur
 ## Current limits
 
 - Five-button guitar, bass and keys are not included.
+- Even loudness does not yet change the sound of merged songs that use Clone Hero Pro Guitar or Pro Bass.
 - Songs with uncertain timing, such as most live versions and different edits, are only flagged, not fixed.
 - The packaged app has been smoke-checked for startup, conversion, sequential matching, and multiple-match selection. Separate UI checks are still needed for overwrite prompts, and manual offset/nudge entry.

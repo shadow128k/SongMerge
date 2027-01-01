@@ -367,6 +367,34 @@ def _apply_delay(data, d):
     data["downbeats"] = [b[1] for b in first_beats]
 
 
+def _pro_tunings(ini, pro):
+    """{"pro_guitar": (tuning, how), "pro_bass": ...}: half steps from standard, low
+    string first. ``how`` is "stated", "worked out" or "assumed".
+
+    Few charts state their tuning, and an all-zero line is often only a default. A
+    guitar whose two lowest strings are nearly always fretted alike is in Drop D:
+    that is a power chord there and a rare shape in standard tuning.
+    """
+    found = {}
+    for key, name in (("pro_guitar", "real_guitar_tuning"), ("pro_bass", "real_bass_tuning")):
+        steps = re.match(r"\s*((?:-?\d+\s+){3,5}-?\d+)", str(ini.get(name, "")))
+        steps = [int(x) for x in steps[1].split()] if steps else []
+        if any(steps):
+            found[key] = ((steps + [0] * 6)[:6], "stated")
+    guitar = (pro.get("pro_guitar") or {})
+    alike = power = 0
+    for e in guitar[max(guitar)] if guitar else []:
+        frets = {n[0]: n[1] for n in e["notes"]}
+        if 0 in frets and 1 in frets:
+            alike += frets[0] == frets[1]
+            power += frets[1] == frets[0] + 2
+    dropped = "pro_guitar" not in found and alike >= 130 and alike > 4 * power
+    for key in ("pro_guitar", "pro_bass"):
+        found.setdefault(key, ([-2, 0, 0, 0, 0, 0], "worked out") if dropped
+                         else ([0] * 6, "assumed"))
+    return found
+
+
 def convert(folder, out_path, ffmpeg=None, log=print, include_five_fret=False,
             include_five_lane_keys=False, open_hats=True, fix_crashes=False,
             flams=False):
@@ -429,12 +457,16 @@ def convert(folder, out_path, ffmpeg=None, log=print, include_five_fret=False,
                                    chordify=True)
                 add(kind, display, "guitar", arr, [0] * 6)
                 log(f"  {kind:<8} {len(arr['notes'])} notes")
+        tunings = _pro_tunings(ini, data.get("pro", {}))
         for key, display, typ in (("pro_guitar", "Lead", "guitar"),
                                   ("pro_bass", "Bass", "bass")):
             if data.get("pro", {}).get(key):
-                arr = _arrangement(display, [0] * 6, data["pro"][key], _pro_notes, beats,
+                tuning, how = tunings[key]
+                arr = _arrangement(display, tuning, data["pro"][key], _pro_notes, beats,
                                    chordify=True)
-                add({"pro_guitar": "lead", "pro_bass": "bass"}[key], display, typ, arr, [0] * 6)
+                aid = {"pro_guitar": "lead", "pro_bass": "bass"}[key]
+                add(aid, display, typ, arr, tuning)
+                extras.setdefault("x_pro_tuning", {})[aid] = how
                 log(f"  {key:<10} {len(arr['notes'])} notes")
         if include_five_lane_keys and data["parts"].get("keys_five"):
             arr = _arrangement("Keys (5-lane)", [0] * 6, data["parts"]["keys_five"],

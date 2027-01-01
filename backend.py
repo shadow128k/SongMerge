@@ -12,6 +12,7 @@ import time
 import shutil
 import unicodedata
 from difflib import SequenceMatcher
+from functools import lru_cache
 import subprocess
 
 # Stop black console windows flashing up whenever FFmpeg or another helper
@@ -34,12 +35,38 @@ except ImportError:
 _conversion_lock = threading.Lock()
 
 
+@lru_cache(65536)
 def _match_normalize(value):
     # Drop Latin accents only; other scripts' combining marks change the letter.
     value = unicodedata.normalize("NFKD", value or "")
     value = re.sub(r"[\u0300-\u036f]", "", value)
     value = unicodedata.normalize("NFC", value).casefold().replace("&", "and")
     return re.sub(r"\s+", " ", re.sub(r"[^\w\s]|_", " ", value)).strip()
+
+
+@lru_cache(65536)
+def _letters(text):
+    """One bit for every letter and every repeat of it, to compare at a glance."""
+    bits, seen = 0, {}
+    for letter in text:
+        again = seen[letter] = seen.get(letter, -1) + 1
+        bits |= 1 << (ord(letter) % 64 * 8 + min(again, 7))
+    return bits
+
+
+def _titles_differ(a, b):
+    """True only when two titles share too few letters to ever match, which
+    settles nearly every pair in a library at once."""
+    # Never fewer than are really shared: letters past the eighth, or sharing a
+    # bit, are missing from both sides, so they are counted as shared.
+    x, y = _letters(a), _letters(b)
+    hidden = min(len(a) - x.bit_count(), len(b) - y.bit_count())
+    return 2.0 * ((x & y).bit_count() + hidden) / (len(a) + len(b)) < 0.72
+
+
+@lru_cache(65536)
+def _without_note(name):
+    return _VERSION_NOTE.sub("", name or "")
 
 
 _VERSION_NOTE = re.compile(
@@ -51,17 +78,17 @@ def _metadata_score(artist_a, title_a, artist_b, title_b):
     """Name similarity; a bracketed note such as "(live)" or "(Rock Band 2)" on
     either side names a version, not another song."""
     names = (artist_a, title_a, artist_b, title_b)
-    plain = tuple(_VERSION_NOTE.sub("", name or "") for name in names)
+    plain = tuple(map(_without_note, names))
     score = _name_score(*names)
     return max(score, _name_score(*plain)) if plain != names else score
 
 
 def _name_score(artist_a, title_a, artist_b, title_b):
     """Conservative artist/title similarity for song-folder matching."""
-    a_artist, b_artist = _match_normalize(artist_a), _match_normalize(artist_b)
     a_title, b_title = _match_normalize(title_a), _match_normalize(title_b)
-    if not a_title or not b_title:
+    if not a_title or not b_title or _titles_differ(a_title, b_title):
         return 0.0
+    a_artist, b_artist = _match_normalize(artist_a), _match_normalize(artist_b)
     title_score = SequenceMatcher(None, a_title, b_title).ratio()
     artist_score = SequenceMatcher(None, a_artist, b_artist).ratio()
     combined = SequenceMatcher(
@@ -233,7 +260,14 @@ def _parse_ch_chart(song_dir):
 
 
 def _read_ch_metadata(song_dir):
-    ini, parsed = _parse_ch_chart(song_dir)
+    # song.ini nearly always has both names; reading every chart of a big
+    # library as well takes minutes.
+    _prepare_clonepack_import()
+    from clonepack import ini as ini_reader
+    ini_path = os.path.join(song_dir, "song.ini")
+    parsed, ini = None, ini_reader.parse(ini_path) if os.path.isfile(ini_path) else {}
+    if not (ini.get("artist") and (ini.get("name") or ini.get("title"))):
+        ini, parsed = _parse_ch_chart(song_dir)
     artist = ini.get("artist", "").strip().strip('"')
     title = (ini.get("name") or ini.get("title") or "").strip().strip('"')
     if artist and title:
@@ -320,7 +354,87 @@ def _song_name(meta):
     return ": ".join(x for x in (meta.get("artist"), meta.get("title")) if x)
 
 
-def _build_conversion_jobs(rs_inputs, ch_root, batch_mode, resolver, log_callback):
+def _pro_parts(ch_dir):
+    """How many of Pro Guitar, Pro Bass and Pro Keys a Clone Hero song has;
+    0 when it has neither Pro Guitar nor Pro Bass."""
+    path = next((os.path.join(ch_dir, name) for name in os.listdir(ch_dir)
+                 if name.lower() == "notes.mid"), None)
+    if not path:
+        return 0
+    with open(path, "rb") as fh:
+        data = fh.read()
+    # Only the tracks' names and sizes are looked at: reading whole charts would
+    # take minutes in a big library. An empty track is a few bytes long.
+    found, at = set(), 14
+    while data[at:at + 4] == b"MTrk":
+        size = int.from_bytes(data[at + 4:at + 8], "big")
+        name = re.search(rb"PART REAL_(GUITAR|BASS|KEYS)", data[at + 8:at + 72])
+        if name and size > 200:
+            found.add(name[1])
+        at += 8 + size
+    return len(found) if found & {b"GUITAR", b"BASS"} else 0
+
+
+def _jobs_without_rocksmith(records, log_callback):
+    """One job for every song with a Pro Guitar or Pro Bass part, from
+    ``records`` [(Clone Hero folder or game song, artist/title)].
+
+    Of several versions the one with most real parts, then most separate tracks,
+    is used. A game song's parts are only known once it is opened, so a folder
+    known to have them goes first."""
+    found = []
+    for source, meta in records:
+        parts = tracks = 0
+        if not isinstance(source, str) and source.pro is False:
+            continue
+        if isinstance(source, str):
+            try:
+                parts = _pro_parts(source)
+            except Exception as exc:
+                log_callback(f"Skipped unreadable chart {source}: {exc}")
+            if not parts:
+                continue
+            tracks = sum(name.lower().endswith((".ogg", ".opus", ".mp3", ".wav"))
+                         for name in os.listdir(source))
+        found.append(((-parts, -tracks, str(source).lower()), source, meta))
+    found.sort(key=lambda item: item[0])
+    jobs = []
+    for _key, source, meta in found:
+        if any(_metadata_score(meta["artist"], meta["title"], job["meta"]["artist"],
+                               job["meta"]["title"]) >= 0.92 for job in jobs):
+            continue
+        jobs.append({"rs_path": None, "ch_dir": source, "name": _song_name(meta), "meta": meta})
+    jobs.sort(key=lambda job: job["name"].lower())
+    log_callback(f"Found {len(jobs)} song(s) to make without Rocksmith.")
+    return jobs
+
+
+def _without_rocksmith_only(ch_root, log_callback):
+    """Jobs when no Rocksmith songs were chosen at all."""
+    failures, records = [], []
+    for folder in _find_ch_song_folders(ch_root):
+        try:
+            if _pro_parts(folder):
+                records.append((folder, _read_ch_metadata(folder)))
+        except Exception as exc:
+            failures.append({"label": folder, "reason": f"Unreadable chart: {exc}"})
+    records += [(song, {"artist": song.artist, "title": song.title})
+                for song in _find_rock_band_songs(ch_root, log_callback, failures)]
+    jobs = _jobs_without_rocksmith(records, log_callback)
+    if not jobs:
+        failures.append({"label": ch_root, "reason":
+                         "No songs with a Pro Guitar or Pro Bass part were found here."})
+    return jobs, failures
+
+
+def _song_file_name(meta):
+    """The same naming as songs made from Rocksmith files."""
+    raw = f"{meta['artist'] or 'Unknown'} - {meta['title'] or 'Unknown'}"
+    return "".join(c if c.isalnum() or c in " -_'()." else "_" for c in raw).strip(" .")
+
+
+def _build_conversion_jobs(rs_inputs, ch_root, batch_mode, resolver, log_callback,
+                           without_rocksmith=False):
     """Resolve explicit pairs or metadata matches without converting archives."""
     jobs, failures = [], []
     ch_is_song = any(os.path.isfile(os.path.join(ch_root, name))
@@ -422,6 +536,7 @@ def _build_conversion_jobs(rs_inputs, ch_root, batch_mode, resolver, log_callbac
             ch_records.append((ch_dir, meta))
 
     skipped = 0
+    taken = set()       # songs that do have a Rocksmith version
     for rs_input in rs_inputs:
         psarcs = _list_psarc_files(rs_input)
         if not psarcs:
@@ -447,6 +562,8 @@ def _build_conversion_jobs(rs_inputs, ch_root, batch_mode, resolver, log_callbac
                         skipped += 1  # most of a bundle has no chart
                         continue
                     versions = _versions(candidates)
+                    taken.update(str(x["path"]) for x in candidates if x["score"] >= 0.92)
+                    taken.update(map(str, versions))
                     if versions:
                         jobs.append({"rs_path": psarc_path, "ch_dir": versions[0],
                                      "versions": versions, "name": _song_name(rs_meta)})
@@ -460,6 +577,9 @@ def _build_conversion_jobs(rs_inputs, ch_root, batch_mode, resolver, log_callbac
     if skipped:
         log_callback(f"Skipped {skipped} bundled song(s) with no Clone Hero chart.")
     log_callback(f"Matched {len(jobs)} song pair(s); {len(failures)} unmatched or ambiguous.")
+    if without_rocksmith:
+        jobs += _jobs_without_rocksmith(
+            [x for x in ch_records if str(x[0]) not in taken], log_callback)
     return jobs, failures
 
 
@@ -624,6 +744,31 @@ def _merge_with_clonepack(ch_dir, feedpak_path, output_path, config, log_callbac
     return result
 
 
+def _make_without_rocksmith(ch_dir, meta, out_path, config, log_callback, made_already):
+    """(the FeedPak written, a remark for the user or "")"""
+    import clonepack_stage
+    import songmerge_core
+    clonepack_stage.prepare_clonepack(_resource_directories())
+    base = os.path.join(out_path, _song_file_name(meta))
+    path = base + ".feedpak"
+    for there in (path, base + " - Check timing.feedpak"):
+        if there in made_already:
+            raise FileExistsError(f"Another song in this run already created {os.path.basename(there)}.")
+        if os.path.exists(there):
+            if not songmerge_core.made_without_rocksmith(there):    # never lose the fuller one
+                raise FileExistsError("Already made with Rocksmith parts, so it was left alone.")
+            if not config.get("overwrite", False):
+                raise FileExistsError("Already made. Tick Replace songs already made to make it again.")
+    remark = songmerge_core.standalone(
+        ch_dir, path, _prepare_ffmpeg(), log_callback,
+        {"open_hats": bool(config.get("advanced_hihats", True)),
+         "fix_crashes": bool(config.get("crash_correction", False)),
+         "flams": bool(config.get("flams", False))},
+        bool(config.get("normalize_audio", True)), bool(config.get("include_vocals", True)))
+    log_callback(f"Created: {path}")
+    return path, remark
+
+
 def run_conversion(config, progress_callback, log_callback, on_complete):
     if not _conversion_lock.acquire(blocking=False):
         on_complete(False, "A conversion is already running.")
@@ -642,7 +787,8 @@ def run_conversion(config, progress_callback, log_callback, on_complete):
         out_path = os.path.abspath(os.path.expanduser(config["out_path"]))
         batch_mode = bool(config.get("batch_mode", False))
 
-        if not rs_inputs or any(not os.path.exists(path) for path in rs_inputs):
+        without_rocksmith = bool(config.get("without_rocksmith", False))
+        if not (rs_inputs or without_rocksmith) or any(not os.path.exists(path) for path in rs_inputs):
             raise FileNotFoundError("Select an existing Rocksmith PSARC file or library folder.")
         if not ch_path or not os.path.isdir(ch_path):
             raise FileNotFoundError("Select a Clone Hero song folder or library folder.")
@@ -656,10 +802,13 @@ def run_conversion(config, progress_callback, log_callback, on_complete):
         log_callback(f"Output folder: {out_path}")
 
         _prepare_psarc2feedpak_import()
-        jobs, matching_failures = _build_conversion_jobs(
-            rs_inputs, ch_path, batch_mode,
-            config.get("match_resolver"), log_callback,
-        )
+        if rs_inputs:
+            jobs, matching_failures = _build_conversion_jobs(
+                rs_inputs, ch_path, batch_mode,
+                config.get("match_resolver"), log_callback, without_rocksmith,
+            )
+        else:
+            jobs, matching_failures = _without_rocksmith_only(ch_path, log_callback)
         if not jobs:
             reasons = "\n".join(
                 f"{item['label']}: {item['reason']}" for item in matching_failures
@@ -685,7 +834,7 @@ def run_conversion(config, progress_callback, log_callback, on_complete):
                     log_callback(f"Stopped before song {index} of {len(jobs)}.")
                     break
                 rs_path = job["rs_path"]
-                label = os.path.basename(rs_path)
+                label = os.path.basename(rs_path or str(job["ch_dir"]))
                 name = job.get("name") or os.path.splitext(label)[0]
                 log_callback(f"\nSong {index}/{len(jobs)}: {label}")
                 total = len(jobs)
@@ -695,14 +844,22 @@ def run_conversion(config, progress_callback, log_callback, on_complete):
                         ((_i - 1) + part) / _n, f"Song {_i}/{_n}: {_name}\n{text}"
                     )
 
-                step(0.0, "reading Rocksmith file")
+                step(0.0, "reading Rocksmith file" if rs_path else "reading the song")
                 try:
                     job_dir = os.path.join(work_dir, str(index))
                     os.makedirs(job_dir, exist_ok=True)
-                    if not all(isinstance(v, str) for v in job.get("versions", ())):
+                    if not all(isinstance(v, str) for v in job.get("versions") or [job["ch_dir"]]):
                         step(0.02, "converting game song")
                     versions, origins = _ready_versions(job, job_dir, log_callback)
                     ch_dir = versions[0]
+                    if not rs_path:
+                        step(0.4, "making the song without Rocksmith")
+                        made, remark = _make_without_rocksmith(
+                            ch_dir, job["meta"], out_path, config, log_callback, successes)
+                        step(1.0, "finished")
+                        successes.append(made)
+                        song_done(name, "Done", remark)
+                        continue
                     written = convert(
                         rs_path, out_dir=job_dir, options=conversion_options,
                         select=_song_selector(ch_dir),

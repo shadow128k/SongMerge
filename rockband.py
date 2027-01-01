@@ -34,10 +34,11 @@ _RB4 = ".songdta_ps4"            # Rock Band 4, unpacked from a PlayStation 4
 class RockBandSong:
     """One song inside a game file; ``index`` is its place among ``count``."""
 
-    def __init__(self, path, index, artist, title, count=1, folder=""):
+    def __init__(self, path, index, artist, title, count=1, folder="", pro=None):
         self.path, self.index, self.count = path, index, count
         self.artist, self.title = artist, title
         self.folder = folder        # the song's own folder name, from songs.dta
+        self.pro = pro              # has Pro Guitar or Pro Bass; None if not known
 
     def __str__(self):
         return f"{self.path} (song {self.index + 1})" if self.index else self.path
@@ -200,13 +201,17 @@ def read_songs(path, onyx=None):
         audio = next((y[1] for x in entry if isinstance(x, list) and x and x[0] == "song"
                       for y in x if isinstance(y, list) and len(y) > 1
                       and y[0] == "name" and isinstance(y[1], str)), "")
+        ranks = {x[0]: x[1] for group in entry if isinstance(group, list) and group
+                 and group[0] == "rank" for x in group[1:]
+                 if isinstance(x, list) and len(x) > 1 and isinstance(x[0], str)}
+        pro = any(str(ranks.get(part, "0")) != "0" for part in ("real_guitar", "real_bass"))
         found.append((values.get("artist", "").replace("\\q", '"').strip(),
                       values.get("name", "").replace("\\q", '"').strip(),
-                      audio.rsplit("/", 1)[-1]))
-    if not any(title for _artist, title, _folder in found):
+                      audio.rsplit("/", 1)[-1], pro))
+    if not any(title for _artist, title, _folder, _pro in found):
         raise ValueError("no song names inside")
-    return [RockBandSong(path, index, artist, title, len(found), folder)
-            for index, (artist, title, folder) in enumerate(found)]
+    return [RockBandSong(path, index, artist, title, len(found), folder, pro)
+            for index, (artist, title, folder, pro) in enumerate(found)]
 
 
 def _read_rb4(path):

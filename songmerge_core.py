@@ -27,6 +27,7 @@ import os
 import re
 import subprocess
 import tempfile
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -1246,6 +1247,99 @@ def _rocksmith_base(cp, rs, a, b, to_rs, log, include_vocals=True, c=0.0):
     return files
 
 
+def _places(arr):
+    """[(time, string, fret)] of every note, chords included."""
+    notes = list(arr.get("notes", []))
+    for chord in arr.get("chords", []):
+        notes += [dict(n, t=n.get("t", chord["t"])) for n in chord.get("notes", [])]
+    return sorted((n["t"], n["s"], n["f"]) for n in notes)
+
+
+def _same_places(cp_arr, rs_arr, to_cp):
+    """(notes on the same string and fret, notes the two parts play together)."""
+    rs = np.array([(to_cp(t), s, f) for t, s, f in _places(rs_arr)])
+    same = both = 0
+    for t, s, f in _places(cp_arr) if len(rs) else []:
+        near = rs[np.searchsorted(rs[:, 0], t - 0.04):np.searchsorted(rs[:, 0], t + 0.04)]
+        both += len(near) > 0
+        same += bool(((near[:, 1] == s) & (near[:, 2] == f)).any())
+    return same, both
+
+
+def _even_loudness(files, ffmpeg_path):
+    """Bring every track up or down together, so the mix is at -16 LUFS with
+    its peaks no higher than -1 dB (the Rocksmith audio gets the same level)."""
+    with tempfile.TemporaryDirectory(prefix="songmerge-lv-") as tmp:
+        names = [n for n in files if n.endswith(".ogg")]
+        for number, name in enumerate(names):
+            with open(os.path.join(tmp, f"{number}.ogg"), "wb") as fh:
+                fh.write(files[name])
+        mix = os.path.join(tmp, f"{names.index('stems/full.ogg')}.ogg")
+        told = subprocess.run([ffmpeg_path, "-hide_banner", "-i", mix, "-vn", "-af",
+                               "ebur128=peak=true:framelog=quiet", "-f", "null", "-"],
+                              capture_output=True).stderr.decode("utf-8", "replace")
+        level = re.findall(r"I:\s+(-?[\d.]+) LUFS", told)
+        peak = re.findall(r"Peak:\s+(-?[\d.]+) dBFS", told)
+        if not level or not peak:
+            return None
+        gain = min(-16.0 - float(level[-1]), -1.0 - float(peak[-1]))
+        if abs(gain) < 0.3:
+            return 0.0
+
+        def change(number):
+            out = os.path.join(tmp, f"{number}-out.ogg")
+            _run_ffmpeg(ffmpeg_path, ["-i", os.path.join(tmp, f"{number}.ogg"), "-vn", "-af",
+                                      f"volume={gain:.2f}dB", "-c:a", "libvorbis", "-q:a", "5", out])
+            with open(out, "rb") as fh:
+                return fh.read()
+
+        with ThreadPoolExecutor(4) as pool:
+            files.update(zip(names, pool.map(change, range(len(names)))))
+    return gain
+
+
+def standalone(ch_dir, output_path, ffmpeg_path, log, drums=None, even=True, include_vocals=True):
+    """A FeedPak from a song with Pro Guitar or Pro Bass and no Rocksmith version.
+    Returns a remark for the user, or ""."""
+    from clonepack import ch2fp
+    try:
+        files, lines = _convert(ch_dir, ffmpeg_path, False, drums)
+    except ch2fp.NothingToPlay:
+        files, lines = {}, []
+    if not any("pro_guitar" in s or "pro_bass" in s for s in lines):
+        raise RuntimeError("It has no Pro Guitar or Pro Bass part, so it needs a Rocksmith version.")
+    for line in lines:
+        log(line)
+    files = dict(files)
+    if even and "stems/full.ogg" in files:
+        gain = _even_loudness(files, ffmpeg_path)
+        log("loudness : " + ("could not be measured" if gain is None else f"{gain:+.1f} dB"))
+    manifest = _manifest(files)
+    if not include_vocals:
+        manifest["arrangements"] = [x for x in manifest["arrangements"] if x.get("id") != "vocals"]
+        files.pop("notation_vocals.json", None)
+    _order_arrangements(manifest)
+    _add_details(manifest, manifest.get("x_clonehero_ini") or {}, {})
+    for stem in manifest.get("stems", []):
+        stem["default"] = "on"      # see _add_separate_tracks: all off would be silent
+    manifest["x_no_rocksmith"] = True
+    files["manifest.yaml"] = _dump_manifest(manifest)
+    _write_zip(output_path, files)
+    how = set((manifest.get("x_pro_tuning") or {}).values())
+    log("result   : made without Rocksmith")
+    return ("Tuning not given by the chart: standard tuning used" if "assumed" in how else
+            "Tuning not given by the chart: Drop D worked out from the chords"
+            if "worked out" in how else "")
+
+
+def made_without_rocksmith(path):
+    try:
+        with zipfile.ZipFile(path) as zf:
+            return b"x_no_rocksmith: true" in zf.read("manifest.yaml")
+    except (OSError, KeyError, zipfile.BadZipFile):
+        return False
+
+
 def _clone_hero_base(ch_dir, ffmpeg_path, cp_with_five, rs, a, b, to_cp, log, c=0.0, steady_cp=None,
                      drums=None):
     base, _ = _convert(ch_dir, ffmpeg_path, False, drums)
@@ -1275,6 +1369,20 @@ def _clone_hero_base(ch_dir, ffmpeg_path, cp_with_five, rs, a, b, to_cp, log, c=
             share = _match_share(_onsets(cp_arr), [to_cp(t) for t in _onsets(data)])
             log(f"part check: {arr_id}: {share * 100:.0f}% of Clone Hero notes have a "
                 "Rocksmith note within 40 ms")
+            # The chart seldom states its tuning. Played on the same strings and
+            # frets as the Rocksmith part, it must be in the Rocksmith tuning.
+            same, both = _same_places(cp_arr, data, to_cp)
+            tuning = data.get("tuning")
+            if tuning and both >= 20 and same >= 0.5 * both and tuning != cp_arr.get("tuning"):
+                cp_arr["tuning"] = tuning
+                for entry in manifest["arrangements"]:
+                    if entry["id"] == arr_id:
+                        entry["tuning"] = tuning
+                base[f"arrangements/{arr_id}.json"] = json.dumps(
+                    cp_arr, separators=(",", ":")).encode("utf-8")
+                manifest.setdefault("x_pro_tuning", {})[arr_id] = "Rocksmith"
+                log(f"tuning   : {arr_id}: {tuning} taken from Rocksmith "
+                    f"({same} of {both} notes on the same string and fret)")
             # The Clone Hero part has no tones; keep the Rocksmith ones on it.
             if data.get("tones") and not cp_arr.get("tones"):
                 _move(data["tones"].get("changes"), to_cp, grow)
