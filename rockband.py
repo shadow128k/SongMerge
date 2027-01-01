@@ -28,6 +28,7 @@ _DISC_FILES = {"main.hdr", "main_xbox.hdr", "main_ps3.hdr", "datap.hed", "defaul
 # Where an Xbox 360 disc image names itself, by disc layout.
 _XBOX_MARKS = (0x10000, 0x2090000, 0xFDA0000, 0x18310000)
 _BIG = 512 * 1024 * 1024
+_RB4 = ".songdta_ps4"            # Rock Band 4, unpacked from a PlayStation 4
 
 
 class RockBandSong:
@@ -67,7 +68,7 @@ def _is_game_disc(fh):
 def is_song_file(path):
     name = os.path.basename(path).lower()
     kind = os.path.splitext(name)[1]
-    if name == "songs.dta" or name in _DISC_FILES:
+    if name == "songs.dta" or name in _DISC_FILES or kind == _RB4:
         return True
     if kind in _OTHER_FILES:
         return False
@@ -171,6 +172,8 @@ def _parse_dta(text):
 def read_songs(path, onyx=None):
     """Every song in the file. ``onyx`` is needed for all but Rock Band's own
     Xbox 360 files and song folders."""
+    if path.lower().endswith(_RB4):
+        return _read_rb4(path)
     if os.path.basename(path).lower() == "songs.dta":
         with open(path, "rb") as fh:
             raw = fh.read(_MAX_DTA)
@@ -204,6 +207,25 @@ def read_songs(path, onyx=None):
         raise ValueError("no song names inside")
     return [RockBandSong(path, index, artist, title, len(found), folder)
             for index, (artist, title, folder) in enumerate(found)]
+
+
+def _read_rb4(path):
+    """A Rock Band 4 song: fixed-length names, with its other files beside it."""
+    with open(path, "rb") as fh:
+        head = fh.read(548)
+    if len(head) < 548:
+        raise ValueError("the file is incomplete")
+    title, artist = (head[at:at + 256].split(b"\0", 1)[0].decode("utf-8", "replace").strip()
+                     for at in (36, 292))
+    if not title:
+        raise ValueError("no song names inside")
+    start = path[:-len(_RB4)]
+    missing = [kind for kind in (".rbmid_ps4", ".mogg", ".mogg.dta")
+               if not os.path.isfile(start + kind)]
+    if missing:
+        raise ValueError("the rest of the song is missing beside it: " + ", ".join(
+            os.path.basename(start) + kind for kind in missing))
+    return [RockBandSong(path, 0, artist, title)]
 
 
 def _split_name(text):

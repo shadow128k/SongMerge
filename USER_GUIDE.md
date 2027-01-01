@@ -52,6 +52,8 @@ SongMerge only converts the songs that match one of your Rocksmith songs, which 
 
 The sound in some game files is locked, and Onyx may unlock it. The law on that differs between countries, so only use songs you are allowed to use.
 
+Rock Band 4 songs are taken too, but no real one has been tried yet. They must already be copied off a PlayStation 4 and unpacked. Keep each song's files together: the ones ending `.songdta_ps4`, `.rbmid_ps4`, `.mogg` and `.mogg.dta`.
+
 Tried so far: Rock Band 2 and 3, Guitar Hero III and Guitar Hero: Warriors of Rock. SongMerge also passes other files that Onyx can open, such as copied game discs and songs from the other Guitar Hero games, but those have not been tried.
 
 ## Several versions of the same song
