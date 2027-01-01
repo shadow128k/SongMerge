@@ -14,7 +14,7 @@ import numpy as np
 
 import backend
 
-VERSION = "v0.5.1"
+VERSION = "v1.0.0"
 
 BG, PANEL, FIELD, RAISED, HOVER = "#15181E", "#1D2129", "#12151A", "#2C323D", "#3A4250"
 TEXT, SOFT, FAINT, EDGE = "#ECEFF4", "#C3CAD6", "#9AA3B2", "#5B6576"

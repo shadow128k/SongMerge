@@ -1,12 +1,12 @@
 ; Builds the SongMerge installer. Run after building dist\SongMerge.
 [Setup]
 AppName=SongMerge
-AppVersion=0.5.1
+AppVersion=1.0.0
 AppPublisher=ShadoWare
 DefaultDirName={autopf}\SongMerge
 DefaultGroupName=SongMerge
 OutputDir=..\dist\installer
-OutputBaseFilename=SongMerge-Setup-0.5.1
+OutputBaseFilename=SongMerge-Setup-1.0.0
 Compression=lzma2
 SolidCompression=yes
 PrivilegesRequired=lowest
