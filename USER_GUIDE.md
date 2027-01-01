@@ -6,16 +6,17 @@ SongMerge combines a Rocksmith PSARC and its matching Clone Hero, Rock Band or G
 
 - Have the Rocksmith `.psarc` file and its matching Clone Hero song folder available.
 - A Clone Hero folder normally contains `notes.mid` or `notes.chart`, plus `song.ini`. Its audio files are used when available to help with alignment.
-- For one song, choose the exact PSARC and exact Clone Hero folder. For a collection, choose the Rocksmith library and Clone Hero library folders and enable batch processing.
+- For one song, choose the exact PSARC and exact Clone Hero folder. For a collection, choose the two library folders.
 - Keep the complete onedir `SongMerge` folder together when moving or sharing the app. Run `SongMerge.exe` from inside that folder; the executable needs its bundled `_internal` and `tools` folders.
 
 ## Convert one song
 
-1. Under **Rocksmith PSARC File(s) or Library Folder**, click **Browse PSARC File(s)** and choose one PSARC.
-2. Under **Clone Hero Song Folder or Library Folder**, browse to the matching song folder.
-3. Choose an **Output Destination Folder**. The default is `Documents\SongMerge\Output`.
-4. Leave the alignment fields blank/zero for automatic alignment.
-5. Click **Merge Song(s)** and review the progress log and completion message.
+1. Under **Rocksmith songs**, click **Choose songs** and pick one song file.
+2. Under **Clone Hero, Rock Band, Guitar Hero**, click **Choose folder** and pick the matching song's folder.
+3. **Save finished songs to** shows where the song will go. Click **Change** to use another folder.
+4. Click **Merge songs**.
+
+While it works, the highway shows how far through the whole job SongMerge is, with the time left beside it. The time is worked out from how long your songs take, so the very first song you ever merge shows no time. **Show details** opens the full log. With more than one song, **Stop after this song** finishes the current one and then stops.
 
 SongMerge writes one final `.feedpak` per processed song to the output folder. It does not leave a separate Rocksmith-only intermediate package there, and it does not add a `+ch` suffix. Every playable part from both songs is included:
 
@@ -31,8 +32,8 @@ SongMerge lines the songs up by comparing the two recordings all the way through
 
 1. Choose a Rocksmith folder containing PSARC files.
 2. Choose a Clone Hero library folder containing song subfolders.
-3. Check **Process matching songs sequentially**.
-4. Choose the output folder and click **Merge Song(s)**.
+3. Leave **Merge all matching songs** ticked.
+4. Check the save folder and click **Merge songs**.
 
 SongMerge matches songs by artist and title. Songs that fail or cannot be matched are reported, while batch processing continues where possible.
 
@@ -77,33 +78,36 @@ If one Clone Hero song matches several Rocksmith files, SongMerge still asks you
 
 Five-lane and four-lane Pro Drums charts are both handled automatically; there is nothing to choose.
 
-### Manual offset and fine nudge
+### Adjust timing by hand
 
-- **Manual offset ms** overrides automatic alignment. Leave it blank to use automatic alignment.
-- **Fine nudge ms** is added to the automatic alignment or manual offset.
+Click **Adjust timing by hand** to show these two boxes.
+
+- **Move drums (ms)** overrides automatic alignment. Leave it blank to use automatic alignment.
+- **Fine nudge (ms)** is added to the automatic alignment or manual offset.
 - Positive values move Clone Hero notes later; negative values move them earlier.
 - In batch mode, these values apply to every song in the batch.
 
 A constant offset can correct a song that is uniformly early or late. If the drums gradually drift across the song, the timing map or tempo/meter interpretation is likely the issue; a constant offset will not fix that drift.
 
-### Audio and output options
+### Song and file options
 
-- **Extract Audio Stems** is checked by default and includes Rocksmith audio in the package.
-- **Normalize Audio Loudness (-16 LUFS, -1 dBTP)** is checked by default. Uncheck it to keep the source loudness.
-- **Archive Earlier Output Before Each Run** is off by default. When checked, everything in the output folder, including subfolders, is first moved to an Archive folder beside it.
-- **Overwrite Existing Output Files** is off by default. If an output name already exists, the conversion stops for that song. Check this option to replace it.
+- **Rocksmith audio** is checked by default and includes Rocksmith audio in the package.
+- **Even loudness** is checked by default and sets every song to the same loudness (-16 LUFS, -1 dBTP). Uncheck it to keep the source loudness.
+- **Merge all matching songs** is checked by default. Every chosen Rocksmith song that has a match is merged, one after another.
+- **Archive older songs first** is off by default. When checked, everything in the output folder, including subfolders, is first moved to an Archive folder beside it.
+- **Replace songs already made** is off by default. If an output name already exists, the conversion stops for that song. Check this option to replace it.
 
 ### Pro Drums (BETA)
 
 These extras are still being tried out. They only affect songs with a Rock Band chart that includes the animated drummer.
 
-- **Advanced Hi-Hats (open and closed)** is checked by default. Rock Band charts include the movements of an animated drummer, which show when the hi-hat is open and when a hi-hat hit was charted on another cymbal's color. SongMerge uses them to write open and closed hi-hats. Uncheck it to go by the chart colors alone.
-- **Crash Correction** is off by default. When checked, the same movements are used to write a crash that was charted as a ride or hi-hat as a crash. It also tells the left crash from the right. SongMerge writes the crash that was really struck; which lane each crash uses is up to the player app. Where both share a lane, the two notes of a double crash sit on top of each other. Charts without an animated drummer are not changed by either option.
+- **Advanced hi-hats** is checked by default. Rock Band charts include the movements of an animated drummer, which show when the hi-hat is open and when a hi-hat hit was charted on another cymbal's color. SongMerge uses them to write open and closed hi-hats. Uncheck it to go by the chart colors alone.
+- **Crash correction** is off by default. When checked, the same movements are used to write a crash that was charted as a ride or hi-hat as a crash. It also tells the left crash from the right. SongMerge writes the crash that was really struck; which lane each crash uses is up to the player app. Where both share a lane, the two notes of a double crash sit on top of each other. Charts without an animated drummer are not changed by either option.
 - **Flams** is off by default. When the animated drummer strikes the snare with both hands, the chart shows a snare and a high tom together. When checked, SongMerge writes these as one snare hit marked as a flam. The chart cannot tell a true flam from both sticks landing together.
 
 ## Vocals in FeedBack
 
-**Include Vocal Notation When Available** is checked by default. SongMerge prefers pitched vocal events from the Rocksmith package and falls back to pitched notes in a Clone Hero MIDI chart. Clone Hero vocal notes and lyrics are shifted onto the Rocksmith song timeline. When Clone Hero supplies the fallback pitches, SongMerge uses the matching aligned Clone Hero lyrics and writes the `vocal_pitch.json` sidecar used by karaoke visualizations. Uncheck the option to omit a generated Vocals notation arrangement; existing Rocksmith content and lyric text remain in the package. SongMerge packages the vocal data; it does not install FeedBack plugins.
+**Vocals** is checked by default. SongMerge prefers pitched vocal events from the Rocksmith package and falls back to pitched notes in a Clone Hero MIDI chart. Clone Hero vocal notes and lyrics are shifted onto the Rocksmith song timeline. When Clone Hero supplies the fallback pitches, SongMerge uses the matching aligned Clone Hero lyrics and writes the `vocal_pitch.json` sidecar used by karaoke visualizations. Uncheck the option to omit a generated Vocals notation arrangement; existing Rocksmith content and lyric text remain in the package. SongMerge packages the vocal data; it does not install FeedBack plugins.
 
 To sing along in FeedBack, open the song in the player and choose **Karaoke Highway** under **Visualization & quality**. The visualization shows lyric syllables and pitch targets during vocal phrases. The Vocals entry may appear blank in FeedBack's Song Editor: that editor does not expose a standard note-editing lane for this notation-only vocal arrangement. A blank editor lane does not mean the FeedPak lacks vocals. If Karaoke Highway shows lyrics but no pitch targets, check that the selected FeedPak includes pitched vocal events and that the vocal visualization is active.
 
@@ -124,7 +128,7 @@ Review converted songs in FeedBack, especially songs with tempo or time-signatur
 - **No matching song found:** check that the Clone Hero folder has a chart file and that `song.ini` artist/title fields match the PSARC.
 - **SongMerge asks you to choose a Rocksmith file:** several of them match the Clone Hero song. The percentage shown is only how close the names are.
 - **You want a different Clone Hero version from the one SongMerge used:** choose that version's own folder and one Rocksmith file.
-- **Output already exists:** enable overwrite or select a different output folder.
+- **Output already exists:** tick **Replace songs already made** or select a different output folder.
 - **The drums are uniformly early or late:** use a small manual offset or fine nudge and inspect the result.
 - **The drums drift more as the song progresses:** this is not a simple offset problem. The two recordings are probably different versions; add another Clone Hero version of the song to your Clone Hero folder and convert it again.
 - **The Vocals arrangement is listed but appears blank in Song Editor:** this is expected for the notation-only vocal arrangement; use Karaoke Highway in the player to view lyrics and pitch targets.

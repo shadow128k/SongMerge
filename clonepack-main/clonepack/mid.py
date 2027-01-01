@@ -233,9 +233,11 @@ def parse(path, five_lane=False):
     if b:
         parts["bass"] = _guitar_track(b, div, tm)
     pro = {}
-    for key, names, strings in (("pro_guitar", ("PART REAL_GUITAR", "PART REAL_GUITAR_22"), 6),
-                                ("pro_bass", ("PART REAL_BASS", "PART REAL_BASS_22"), 6)):
-        track = next((named[n] for n in names if n in named), None)
+    for key, names, strings in (("pro_guitar", ("PART REAL_GUITAR_22", "PART REAL_GUITAR"), 6),
+                                ("pro_bass", ("PART REAL_BASS_22", "PART REAL_BASS"), 6)):
+        # The _22 track is the full chart; the other is cut down to 17 frets.
+        track = next((named[n] for n in names if named.get(n) and any(
+            e[1] == "on" for e in named[n])), None)
         if track:
             res = _pro_track(track, tm, strings)
             if res:

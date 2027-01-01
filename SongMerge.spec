@@ -10,6 +10,8 @@ from PyInstaller.utils.hooks import collect_all
 datas = [
     ('psarc2feedpak-main', 'psarc2feedpak-main'),
     ('clonepack-main', 'clonepack-main'),
+    ('assets', 'assets'),
+    ('USER_GUIDE.md', '.'),
 ]
 
 # External tools, preserving the folder structure expected by backend.py.
@@ -85,6 +87,7 @@ exe = EXE(
     upx=True,
     upx_exclude=[],
     runtime_tmpdir=None,
+    icon='assets/songmerge.ico',
     console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,

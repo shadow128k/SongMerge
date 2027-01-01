@@ -315,6 +315,11 @@ def _choose_match(kind, metadata, matches, resolver):
     return None
 
 
+def _song_name(meta):
+    meta = meta or {}
+    return ": ".join(x for x in (meta.get("artist"), meta.get("title")) if x)
+
+
 def _build_conversion_jobs(rs_inputs, ch_root, batch_mode, resolver, log_callback):
     """Resolve explicit pairs or metadata matches without converting archives."""
     jobs, failures = [], []
@@ -324,7 +329,8 @@ def _build_conversion_jobs(rs_inputs, ch_root, batch_mode, resolver, log_callbac
 
     # An explicitly chosen PSARC and song folder is already an unambiguous pair.
     if rs_is_psarc and ch_is_song and not batch_mode:
-        return [{"rs_path": rs_inputs[0], "ch_dir": ch_root}], failures
+        return [{"rs_path": rs_inputs[0], "ch_dir": ch_root,
+                 "name": _song_name(_read_psarc_metadata(rs_inputs[0]))}], failures
 
     # A single Clone Hero chart folder plus a Rocksmith library is still a
     # one-song job, even when sequential processing is enabled. Reverse-match
@@ -352,7 +358,7 @@ def _build_conversion_jobs(rs_inputs, ch_root, batch_mode, resolver, log_callbac
         candidates.sort(key=lambda item: (-item["score"], item["path"].lower()))
         selected = _choose_match("Rocksmith PSARC", ch_meta, candidates, resolver)
         if selected:
-            jobs.append({"rs_path": selected, "ch_dir": ch_root})
+            jobs.append({"rs_path": selected, "ch_dir": ch_root, "name": _song_name(ch_meta)})
         else:
             failures.append({"label": f"{ch_meta['artist']} — {ch_meta['title']}",
                              "reason": "No unique Rocksmith PSARC match was selected.",
@@ -388,7 +394,8 @@ def _build_conversion_jobs(rs_inputs, ch_root, batch_mode, resolver, log_callbac
         candidates.sort(key=lambda item: (-item["score"], str(item["path"]).lower()))
         versions = _versions(candidates)
         if versions:
-            jobs.append({"rs_path": rs_inputs[0], "ch_dir": versions[0], "versions": versions})
+            jobs.append({"rs_path": rs_inputs[0], "ch_dir": versions[0], "versions": versions,
+                         "name": _song_name(rs_meta)})
         else:
             label = f"{rs_meta.get('artist', '')} — {rs_meta.get('title', os.path.basename(rs_inputs[0]))}"
             failures.append({"label": label, "reason": "No Clone Hero or Rock Band match found.",
@@ -442,7 +449,7 @@ def _build_conversion_jobs(rs_inputs, ch_root, batch_mode, resolver, log_callbac
                     versions = _versions(candidates)
                     if versions:
                         jobs.append({"rs_path": psarc_path, "ch_dir": versions[0],
-                                     "versions": versions})
+                                     "versions": versions, "name": _song_name(rs_meta)})
                     else:
                         failures.append({"label": f"{rs_meta['artist']} — {rs_meta['title']}",
                                          "reason": "No Clone Hero or Rock Band match found.",
@@ -588,7 +595,7 @@ def _merge_with_clonepack(ch_dir, feedpak_path, output_path, config, log_callbac
         raise FileExistsError(
             "The final output already exists:\n"
             f"{output_path}\n\n"
-            "Enable Overwrite Existing Output Files or remove the existing file."
+            "Tick Replace songs already made or remove the existing file."
         )
     import clonepack_stage
     import songmerge_core
@@ -668,18 +675,24 @@ def run_conversion(config, progress_callback, log_callback, on_complete):
         )
         successes = []
         failures = list(matching_failures)
+        song_done = config.get("song_done") or (lambda *_about: None)
+        stop = config.get("stop")
 
         # Each source package is temporary; only final merged FeedPaks remain.
         with tempfile.TemporaryDirectory(prefix="songmerge-") as work_dir:
             for index, job in enumerate(jobs, 1):
+                if stop is not None and stop.is_set():
+                    log_callback(f"Stopped before song {index} of {len(jobs)}.")
+                    break
                 rs_path = job["rs_path"]
                 label = os.path.basename(rs_path)
+                name = job.get("name") or os.path.splitext(label)[0]
                 log_callback(f"\nSong {index}/{len(jobs)}: {label}")
                 total = len(jobs)
 
-                def step(part, text, _i=index, _n=total):
+                def step(part, text, _i=index, _n=total, _name=name):
                     progress_callback(
-                        ((_i - 1) + part) / _n, f"Song {_i}/{_n}: {text}"
+                        ((_i - 1) + part) / _n, f"Song {_i}/{_n}: {_name}\n{text}"
                     )
 
                 step(0.0, "reading Rocksmith file")
@@ -732,7 +745,7 @@ def run_conversion(config, progress_callback, log_callback, on_complete):
                             raise FileExistsError(
                                 "Output already exists:\n"
                                 + "\n".join(existing_outputs)
-                                + "\n\nEnable Overwrite Existing Output Files or remove the existing file."
+                                + "\n\nTick Replace songs already made or remove the existing file."
                             )
 
                     step(0.4, "matching Clone Hero drums")
@@ -749,8 +762,10 @@ def run_conversion(config, progress_callback, log_callback, on_complete):
                     if config.get("overwrite", False) and os.path.exists(alternate_path):
                         os.remove(alternate_path)
                     successes.append(merged_path)
+                    song_done(name, "Done, check timing" if merged_path == review_path else "Done", "")
                 except Exception as exc:
                     failures.append({"label": label, "reason": str(exc)})
+                    song_done(name, "Not made", str(exc))
                     log_callback(f"FAILED: {label}: {exc}")
                     log_callback(traceback.format_exc())
                     if not batch_mode:
