@@ -321,6 +321,9 @@ def _gpif_note(note):
     flags, pitch = {}, None
     if string is None or fret is None:
         pitch = _amount(props, "Midi", "Number")
+        tone, octave = _amount(props, "Tone", "Step"), _amount(props, "Octave", "Number")
+        if pitch is None and tone is not None and octave is not None:       # Guitar Pro 6
+            pitch = 12 * octave + tone
         if pitch is None:
             return None
     for name, key in (("PalmMuted", "pm"), ("Muted", "mt"), ("Tapped", "tp"), ("HopoOrigin", "_next")):
@@ -804,6 +807,45 @@ def _sort_tracks(score):
             t.role = "keys"
 
 
+_GUITARS = ("Nylon guitar", "Acoustic guitar", "Jazz guitar", "Clean guitar", "Muted guitar",
+            "Overdriven guitar", "Distorted guitar", "Guitar harmonics")
+
+
+def _tidy_midi(score):
+    """MIDI files split a part over several tracks, double it for a fuller sound,
+    and put credits where the names go."""
+    kept, head = [], None
+    for t in score.tracks:
+        if t.role not in ("guitar", "bass", "keys"):
+            kept.append(t)
+            head = None
+            continue
+        # A name of only ditto marks carries on the track above.
+        ditto = head if t.name.strip() and not re.search(r"\w", t.name) else None
+        if ditto and ditto.role == t.role:
+            near = {}
+            for n in ditto.notes:
+                near.setdefault(n["p"], []).append(n["q"])
+            new = [n for n in t.notes
+                   if not any(abs(n["q"] - q) < 0.5 for q in near.get(n["p"], ()))]
+            ditto.notes = sorted(ditto.notes + new, key=lambda n: n["q"])
+            continue
+        head = t
+        mine = {(round(n["q"], 1), n["p"]) for n in t.notes}
+        if any(k.role == t.role and len(k.notes) >= len(t.notes)
+               and len(mine & {(round(n["q"], 1), n["p"]) for n in k.notes}) >= 0.95 * len(mine)
+               for k in kept):
+            continue                    # nothing in it that another part lacks
+        kept.append(t)
+    score.tracks = kept
+    shared = {t.name for t in kept for k in kept if k is not t and k.name == t.name
+              and k.role != t.role}
+    for t in kept:
+        if t.name in shared or len(t.name) > 30 or not re.search(r"\w", t.name):
+            t.name = (_GUITARS[t.program - 24] if t.role == "guitar" and 24 <= t.program < 32
+                      else t.role.capitalize())
+
+
 def read(path):
     """The score in a file, in playing order."""
     kind = os.path.splitext(path)[1].lower()
@@ -819,6 +861,8 @@ def read(path):
     _play(score)
     score.tracks = [t for t in score.tracks if t.notes]
     _sort_tracks(score)
+    if kind in MIDI:
+        _tidy_midi(score)
     if not any(t.role in ("guitar", "bass", "keys") for t in score.tracks):
         raise ValueError("it has no guitar, bass or keys part")
     for track in score.tracks:
