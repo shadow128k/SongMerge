@@ -14,7 +14,7 @@ import numpy as np
 
 import backend
 
-VERSION = "v0.4.1"
+VERSION = "v0.4.2"
 
 BG, PANEL, FIELD, RAISED, HOVER = "#15181E", "#1D2129", "#12151A", "#2C323D", "#3A4250"
 TEXT, SOFT, FAINT, EDGE = "#ECEFF4", "#C3CAD6", "#9AA3B2", "#5B6576"
@@ -163,6 +163,39 @@ def tickbox(parent, text, on):
     return variable
 
 
+# What the user picks, and what it is called in backend.py.
+ALREADY_MADE = {"Skip it": "skip", "Replace it": "replace", "Keep both": "keep",
+                "Archive the old one": "archive"}
+
+
+def dropdown(parent, choices):
+    """A list to pick one thing from; the first is picked to begin with."""
+    variable = tk.StringVar(root, value=choices[0])
+    font = font_of(15)
+    width, height = max(map(font.measure, choices)) + px(56), px(34)
+    plain, over = (rounded(width, height, px(6), fill, parent["bg"]) for fill in (RAISED, HOVER))
+    for picture in (plain, over):       # the arrow
+        for row in range(px(5)):
+            left = width - px(24) + row
+            picture.put(SOFT, to=(left, height // 2 - px(2) + row,
+                                  left + 2 * (px(5) - row), height // 2 - px(2) + row + 1))
+    button = tk.Menubutton(parent, image=plain, compound="center", font=font, fg=TEXT,
+                           activeforeground=TEXT, bg=parent["bg"], activebackground=parent["bg"],
+                           bd=0, relief="flat", padx=0, pady=0, cursor="hand2", takefocus=True,
+                           highlightthickness=px(1), highlightbackground=parent["bg"],
+                           highlightcolor=ACCENT, indicatoron=False, textvariable=variable)
+    menu = tk.Menu(button, tearoff=False, font=font, bg=RAISED, fg=TEXT, activebackground=ACCENT,
+                   activeforeground=BG, selectcolor=ACCENT, bd=0, activeborderwidth=px(3))
+    for choice in choices:
+        menu.add_radiobutton(label=choice, variable=variable, value=choice)
+    button.config(menu=menu)
+    button.pictures = plain, over
+    button.bind("<Enter>", lambda _e: button.config(image=over))
+    button.bind("<Leave>", lambda _e: button.config(image=plain))
+    button.pack(anchor="w")
+    return variable
+
+
 def setup_dropzone(entry_widget):
     def on_paste(event):
         try:
@@ -215,7 +248,7 @@ class Progress:
     """
 
     def __init__(self):
-        self.total, self.done, self.part = 0, 0, 0.0
+        self.total, self.done, self.part, self.skipped = 0, 0, 0.0, 0
         self.song_start = self.first = None
         self.pace = read_pace()
 
@@ -224,10 +257,13 @@ class Progress:
         self.first = self.first or now
         self.total, self.done, self.part, self.song_start = total, number - 1, 0.0, now
 
-    def finished(self):
+    def finished(self, skipped=False):
         self.done += 1
         self.part = 0.0
-        self.pace = (time.monotonic() - self.first) / self.done
+        if skipped:         # takes no time, so it says nothing about the rest
+            self.skipped += 1
+        else:
+            self.pace = (time.monotonic() - self.first) / (self.done - self.skipped)
         self.song_start = time.monotonic()
 
     def now(self):
@@ -283,7 +319,7 @@ def log_message(msg):
 
 def add_finished(name, outcome, reason=""):
     """One line in the list of finished songs."""
-    colour = {"Done": GOOD, "Not made": LANES[0]}.get(outcome, ACCENT)
+    colour = {"Done": GOOD, "Not made": LANES[0], "Skipped": FAINT}.get(outcome, ACCENT)
     finished_list.config(state=tk.NORMAL)
     finished_list.tag_configure(colour, foreground=colour)
     finished_list.insert(tk.END, name, "song", "\t" + outcome + "\n", colour)
@@ -328,7 +364,7 @@ def start_conversion():
         return
     missing = [path for path in rs_paths if not os.path.exists(path)]
     if missing:
-        messagebox.showerror("Error", "Rocksmith path not found:\n" + "\n".join(missing))
+        messagebox.showerror("SongMerge", "This Rocksmith song or folder was not found:\n" + "\n".join(missing))
         return
     if not ch_path or not os.path.isdir(ch_path):
         messagebox.showerror("SongMerge", "Please choose your Clone Hero, Rock Band or Guitar Hero folder.")
@@ -339,11 +375,11 @@ def start_conversion():
 
     try:
         manual_offset_ms = _optional_milliseconds(
-            offset_entry, "Manual offset", default=None
+            offset_entry, "Move drums", default=None
         )
         nudge_ms = _optional_milliseconds(nudge_entry, "Fine nudge", default=0.0)
     except ValueError as exc:
-        messagebox.showerror("Invalid alignment value", str(exc))
+        messagebox.showerror("SongMerge", str(exc))
         return
 
     # One chosen song and one chosen song folder are a pair, whatever their names.
@@ -355,14 +391,12 @@ def start_conversion():
         "rs_paths": rs_paths,
         "ch_path": ch_path,
         "out_path": out_path,
-        "stems": stems_var.get(),
         "normalize_audio": normalize_audio_var.get(),
         "include_vocals": include_vocals_var.get(),
         "advanced_hihats": advanced_hihats_var.get(),
         "crash_correction": crash_correction_var.get(),
         "flams": flams_var.get(),
-        "overwrite": overwrite_var.get(),
-        "archive_previous": archive_var.get(),
+        "already_made": ALREADY_MADE[already_made_var.get()],
         "manual_offset_ms": manual_offset_ms,
         "nudge_ms": nudge_ms,
         "batch_mode": batch_mode or not rs_paths,
@@ -433,7 +467,7 @@ def short(text, room=46):
 
 
 def song_finished(name, outcome, reason):
-    progress.finished()
+    progress.finished(outcome == "Skipped")
     add_finished(short(name, 70), outcome, reason)
     count_label.config(text=count_words())
 
@@ -442,28 +476,29 @@ def all_finished(success, message):
     global running
     running = False
     log_message(message)
-    made = progress.done - finished_list.get("1.0", tk.END).count("\tNot made\n")
+    listed = finished_list.get("1.0", tk.END)
+    skipped = listed.count("\tSkipped\n")
+    made = progress.done - skipped - listed.count("\tNot made\n")
+    song_label.config(text=f"{made or 'No'} song{'' if made == 1 else 's'} made")
+    draw_highway(min(1.0, progress.done / progress.total) if progress.total else 0.0)
     if success:
-        song_label.config(text=f"{made} song{'s' if made != 1 else ''} made")
-        draw_highway(1.0 if progress.done >= progress.total else progress.done / progress.total)
         try:
             _pace_file().parent.mkdir(parents=True, exist_ok=True)
             _pace_file().write_text(f"{progress.pace:.1f}", encoding="ascii")
         except (OSError, TypeError):
             pass
-    else:
-        song_label.config(text="No songs were made")
-        draw_highway(0.0)
-        if not progress.total:
-            show_details(True)
+    if not progress.total:
+        show_details(True)
     stopped = stop_wanted.is_set() and progress.done < progress.total
     place_label.config(text="Stopped" if stopped else "Finished")
     time_label.config(text="")
     time_note.config(text="")
-    missed = re.search(r"(\d+) failed, skipped, or unmatched", message)
-    missed = int(missed[1]) - (progress.done - made) if missed else 0
-    step_label.config(text=(f"{missed} had no match or could not be used. Show details lists them."
-                            if missed > 0 else ""))
+    missed = re.search(r"(\d+) not made", message)
+    missed = int(missed[1]) - listed.count("\tNot made\n") if missed else 0
+    notes = [f"{skipped} already made, so skipped."] if skipped else []
+    if missed > 0:
+        notes.append(f"{missed} had no match or could not be used. Click Show details to see which.")
+    step_label.config(text=" ".join(notes))
     stop_button.pack_forget()
     back_button.pack(side="right")
     back_button.focus_set()
@@ -482,7 +517,7 @@ def resolve_match_dialog(kind, metadata, candidates):
 
     def show_dialog():
         dialog = tk.Toplevel(root, bg=BG)
-        dialog.title("Choose matching song")
+        dialog.title("Choose the matching song")
         dialog.transient(root)
         words(dialog, f"Which {kind} is this?", 21, True).pack(anchor="w", padx=px(24), pady=(px(20), 0))
         words(dialog, f"{metadata.get('artist', '')} \u2014 {metadata.get('title', '')}", 16,
@@ -531,8 +566,8 @@ def resolve_match_dialog(kind, metadata, candidates):
 def browse_rs_files():
     global selected_rs_paths, browse_display_text
     paths = filedialog.askopenfilenames(
-        title="Select Rocksmith PSARC file(s)",
-        filetypes=[("Rocksmith PSARC", "*.psarc"), ("All files", "*.*")],
+        title="Choose Rocksmith songs",
+        filetypes=[("Rocksmith songs", "*.psarc"), ("All files", "*.*")],
     )
     if not paths:
         return
@@ -540,14 +575,14 @@ def browse_rs_files():
     if len(paths) == 1:
         browse_display_text = paths[0]
     else:
-        browse_display_text = f"{len(paths)} Rocksmith PSARC files selected"
+        browse_display_text = f"{len(paths)} Rocksmith songs chosen"
     rs_entry.delete(0, tk.END)
     rs_entry.insert(0, browse_display_text)
 
 
 def browse_rs_folder():
     global selected_rs_paths, browse_display_text
-    path = filedialog.askdirectory(title="Select Rocksmith PSARC/library folder")
+    path = filedialog.askdirectory(title="Choose your Rocksmith folder")
     if not path:
         return
     selected_rs_paths = [path]
@@ -675,7 +710,7 @@ strings, rs_entry = source(rs_panel, "Rocksmith songs",
                             ("Choose folder", lambda: browse_rs_folder())])
 for number, colour in enumerate(STRINGS):
     strings.create_line(px(2), px(5 + 6 * number), px(118), px(5 + 6 * number), fill=colour, width=px(3))
-notes, ch_entry = source(ch_panel, "Clone Hero, Rock Band, Guitar Hero",
+notes, ch_entry = source(ch_panel, "Clone Hero, Rock Band or Guitar Hero",
                          [("Choose folder", lambda: browse_folder_into(ch_entry))])
 for number, colour in enumerate(LANES):
     left, top = px(30 * number), px(4 if number % 2 == 0 else 18)
@@ -696,14 +731,13 @@ song_column, file_column, drum_column = (tk.Frame(options, bg=BG) for _ in range
 for number, column in enumerate((song_column, file_column, drum_column)):
     column.grid(row=0, column=number, sticky="nsew")
 words(song_column, "Song", 16, True).pack(anchor="w", pady=(0, px(4)))
-stems_var = tickbox(song_column, "Rocksmith audio", True)
-normalize_audio_var = tickbox(song_column, "Even loudness", True)
-include_vocals_var = tickbox(song_column, "Vocals", True)
+normalize_audio_var = tickbox(song_column, "Loudness normalisation", True)
+include_vocals_var = tickbox(song_column, "Vocal sheet music", True)
 words(file_column, "Files", 16, True).pack(anchor="w", pady=(0, px(4)))
 batch_mode_var = tickbox(file_column, "Merge all matching songs", True)
 without_rocksmith_var = tickbox(file_column, "Songs without Rocksmith", False)
-overwrite_var = tickbox(file_column, "Replace songs already made", False)
-archive_var = tickbox(file_column, "Archive older songs first", False)
+words(file_column, "If a song is already made").pack(anchor="w", pady=(px(6), px(4)))
+already_made_var = dropdown(file_column, list(ALREADY_MADE))
 # Extras from the animated drummer, still being tried out.
 drum_title = tk.Frame(drum_column, bg=BG)
 drum_title.pack(anchor="w", pady=(0, px(4)))
@@ -712,7 +746,7 @@ beta_size = font_of(12, True).measure("BETA") + px(16), px(20)
 BETA = rounded(*beta_size, px(4), ACCENT, BG)
 tk.Label(drum_title, text="BETA", image=BETA, compound="center", font=font_of(12, True),
          fg=BG, bg=BG, bd=0).pack(side="left", padx=px(8))
-advanced_hihats_var = tickbox(drum_column, "Advanced hi-hats", True)
+advanced_hihats_var = tickbox(drum_column, "Open hi-hat detection", True)
 crash_correction_var = tickbox(drum_column, "Crash correction", False)
 flams_var = tickbox(drum_column, "Flams", False)
 

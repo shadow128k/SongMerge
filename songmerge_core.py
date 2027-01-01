@@ -981,7 +981,8 @@ def best_version(ch_dirs, rs_feedpak_path, ffmpeg_path, log, progress=None, drum
 
 
 def merge(ch_dir, rs_feedpak_path, output_path, ffmpeg_path, log,
-          manual_offset_ms=None, nudge_ms=0.0, include_vocals=True, converted=None, drums=None):
+          manual_offset_ms=None, nudge_ms=0.0, include_vocals=True, converted=None, drums=None,
+          even=True, title_note=""):
     """Build the final FeedPak. Returns the path actually written."""
     from clonepack import ch2fp
 
@@ -1016,6 +1017,12 @@ def merge(ch_dir, rs_feedpak_path, output_path, ffmpeg_path, log,
     if has_pro:
         files = _clone_hero_base(ch_dir, ffmpeg_path, cp1, rs_files, a, b, to_cp, log, c, steady_cp,
                                  drums)
+        if not include_vocals:
+            manifest = _manifest(files)
+            _drop_vocals(files, manifest)
+            files["manifest.yaml"] = _dump_manifest(manifest)
+        if even:        # the Rocksmith recording was already evened on conversion
+            _log_loudness(_even_loudness(files, ffmpeg_path), log)
         log("result   : Clone Hero base (pro parts found); Rocksmith parts added where missing")
     else:
         files = _rocksmith_base(cp1, rs_files, a, b, notes_to_rs, log, include_vocals, c)
@@ -1024,8 +1031,27 @@ def merge(ch_dir, rs_feedpak_path, output_path, ffmpeg_path, log,
         elif how != "none":     # with no offset at all the tracks could not line up
             _add_separate_tracks(cp1, files, a, b, ffmpeg_path, log, c)
         log("result   : Rocksmith base with Clone Hero parts, tracks and extras")
+    _note_in_title(files, title_note)
     _write_zip(output_path, files)
     return output_path
+
+
+def _drop_vocals(files, manifest):
+    """Leave out the vocal sheet music; the lyrics stay."""
+    manifest["arrangements"] = [x for x in manifest["arrangements"] if x.get("id") != "vocals"]
+    files.pop("notation_vocals.json", None)
+
+
+def _note_in_title(files, note):
+    """Tell a second copy apart in the player's library, e.g. "Breed (2)"."""
+    if note:
+        manifest = _manifest(files)
+        manifest["title"] = f"{manifest.get('title', '')}{note}"
+        files["manifest.yaml"] = _dump_manifest(manifest)
+
+
+def _log_loudness(gain, log):
+    log("loudness : " + ("could not be measured" if gain is None else f"{gain:+.1f} dB"))
 
 
 _GENRE_WORDS = {"poprock": "Pop Rock", "numetal": "Nu Metal", "rnb": "R&B",
@@ -1298,7 +1324,8 @@ def _even_loudness(files, ffmpeg_path):
     return gain
 
 
-def standalone(ch_dir, output_path, ffmpeg_path, log, drums=None, even=True, include_vocals=True):
+def standalone(ch_dir, output_path, ffmpeg_path, log, drums=None, even=True, include_vocals=True,
+               title_note=""):
     """A FeedPak from a song with Pro Guitar or Pro Bass and no Rocksmith version.
     Returns a remark for the user, or ""."""
     from clonepack import ch2fp
@@ -1312,18 +1339,17 @@ def standalone(ch_dir, output_path, ffmpeg_path, log, drums=None, even=True, inc
         log(line)
     files = dict(files)
     if even and "stems/full.ogg" in files:
-        gain = _even_loudness(files, ffmpeg_path)
-        log("loudness : " + ("could not be measured" if gain is None else f"{gain:+.1f} dB"))
+        _log_loudness(_even_loudness(files, ffmpeg_path), log)
     manifest = _manifest(files)
     if not include_vocals:
-        manifest["arrangements"] = [x for x in manifest["arrangements"] if x.get("id") != "vocals"]
-        files.pop("notation_vocals.json", None)
+        _drop_vocals(files, manifest)
     _order_arrangements(manifest)
     _add_details(manifest, manifest.get("x_clonehero_ini") or {}, {})
     for stem in manifest.get("stems", []):
         stem["default"] = "on"      # see _add_separate_tracks: all off would be silent
     manifest["x_no_rocksmith"] = True
     files["manifest.yaml"] = _dump_manifest(manifest)
+    _note_in_title(files, title_note)
     _write_zip(output_path, files)
     how = set((manifest.get("x_pro_tuning") or {}).values())
     log("result   : made without Rocksmith")

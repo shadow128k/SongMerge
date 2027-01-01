@@ -176,8 +176,8 @@ def _find_rock_band_songs(root, log_callback, failures):
     if not onyx:
         reason = ("Left out because Onyx was not found. Put its folder, named onyx, in "
                   "Documents\\SongMerge.")
-        failures.append({"label": f"{len(files)} Rock Band or Guitar Hero file(s)", "reason": reason})
-        log_callback(f"{len(files)} Rock Band or Guitar Hero file(s): {reason}")
+        failures.append({"label": f"{len(files)} Rock Band or Guitar Hero files", "reason": reason})
+        log_callback(f"{len(files)} Rock Band or Guitar Hero files: {reason}")
         return []
     songs = []
 
@@ -191,9 +191,9 @@ def _find_rock_band_songs(root, log_callback, failures):
         for path, (found, problem) in zip(files, pool.map(read, files)):
             songs += found
             if problem:
-                failures.append({"label": path, "reason": f"Unreadable song file: {problem}"})
+                failures.append({"label": path, "reason": f"This song file could not be read: {problem}"})
                 log_callback(f"Skipped unreadable song file {path}: {problem}")
-    log_callback(f"Found {len(songs)} Rock Band or Guitar Hero song(s).")
+    log_callback(f"Rock Band and Guitar Hero songs found: {len(songs)}.")
     return songs
 
 
@@ -405,7 +405,7 @@ def _jobs_without_rocksmith(records, log_callback):
             continue
         jobs.append({"rs_path": None, "ch_dir": source, "name": _song_name(meta), "meta": meta})
     jobs.sort(key=lambda job: job["name"].lower())
-    log_callback(f"Found {len(jobs)} song(s) to make without Rocksmith.")
+    log_callback(f"Songs to make without Rocksmith: {len(jobs)}.")
     return jobs
 
 
@@ -417,7 +417,7 @@ def _without_rocksmith_only(ch_root, log_callback):
             if _pro_parts(folder):
                 records.append((folder, _read_ch_metadata(folder)))
         except Exception as exc:
-            failures.append({"label": folder, "reason": f"Unreadable chart: {exc}"})
+            failures.append({"label": folder, "reason": f"This chart could not be read: {exc}"})
     records += [(song, {"artist": song.artist, "title": song.title})
                 for song in _find_rock_band_songs(ch_root, log_callback, failures)]
     jobs = _jobs_without_rocksmith(records, log_callback)
@@ -453,7 +453,7 @@ def _build_conversion_jobs(rs_inputs, ch_root, batch_mode, resolver, log_callbac
     if not rs_is_psarc and ch_is_song:
         psarcs = [path for root in rs_inputs for path in _list_psarc_files(root)]
         if not psarcs:
-            return [], [{"label": ch_root, "reason": "No PSARC files were found in the Rocksmith folder."}]
+            return [], [{"label": ch_root, "reason": "No Rocksmith songs were found in this folder."}]
         ch_meta = _read_ch_metadata(ch_root)
         candidates = []
         for psarc_path in psarcs:
@@ -470,12 +470,12 @@ def _build_conversion_jobs(rs_inputs, ch_root, batch_mode, resolver, log_callbac
                 candidates.append({"path": psarc_path, "artist": rs_meta["artist"],
                                    "title": rs_meta["title"], "score": score})
         candidates.sort(key=lambda item: (-item["score"], item["path"].lower()))
-        selected = _choose_match("Rocksmith PSARC", ch_meta, candidates, resolver)
+        selected = _choose_match("Rocksmith song", ch_meta, candidates, resolver)
         if selected:
             jobs.append({"rs_path": selected, "ch_dir": ch_root, "name": _song_name(ch_meta)})
         else:
             failures.append({"label": f"{ch_meta['artist']} — {ch_meta['title']}",
-                             "reason": "No unique Rocksmith PSARC match was selected.",
+                             "reason": "No matching Rocksmith song was chosen.",
                              "candidates": candidates})
         return jobs, failures
 
@@ -483,7 +483,7 @@ def _build_conversion_jobs(rs_inputs, ch_root, batch_mode, resolver, log_callbac
         rs_meta = _read_psarc_metadata(rs_inputs[0])
         if not rs_meta:
             return [], [{"label": os.path.basename(rs_inputs[0]),
-                         "reason": "Song artist/title metadata was not found in the PSARC."}]
+                         "reason": "The file does not give the song's name."}]
         ch_dirs = list(_find_ch_song_folders(ch_root))
         if ch_is_song:
             ch_dirs = [ch_root]
@@ -509,28 +509,28 @@ def _build_conversion_jobs(rs_inputs, ch_root, batch_mode, resolver, log_callbac
         versions = _versions(candidates)
         if versions:
             jobs.append({"rs_path": rs_inputs[0], "ch_dir": versions[0], "versions": versions,
-                         "name": _song_name(rs_meta)})
+                         "name": _song_name(rs_meta), "meta": rs_meta})
         else:
             label = f"{rs_meta.get('artist', '')} — {rs_meta.get('title', os.path.basename(rs_inputs[0]))}"
-            failures.append({"label": label, "reason": "No Clone Hero or Rock Band match found.",
+            failures.append({"label": label, "reason": "No matching Clone Hero, Rock Band or Guitar Hero song was found.",
                              "candidates": candidates})
         return jobs, failures
 
     if not batch_mode:
-        return [], [{"label": "Input selection", "reason":
-                     "Choose a PSARC and its song folder, or enable batch matching for library folders."}]
+        return [], [{"label": "Nothing to merge", "reason":
+                     "Choose one Rocksmith song and its matching song folder, or tick \"Merge all matching songs\"."}]
 
     ch_dirs = list(_find_ch_song_folders(ch_root))
     rock_band = _find_rock_band_songs(ch_root, log_callback, failures)
     if not ch_dirs and not rock_band:
         return [], failures + [{"label": ch_root, "reason":
-                     "No Clone Hero or Rock Band songs that can be used were found in this folder."}]
+                     "No Clone Hero, Rock Band or Guitar Hero songs were found in this folder."}]
     ch_records = [(song, {"artist": song.artist, "title": song.title}) for song in rock_band]
     for ch_dir in ch_dirs:
         try:
             meta = _read_ch_metadata(ch_dir)
         except Exception as exc:
-            failures.append({"label": ch_dir, "reason": f"Unreadable chart: {exc}"})
+            failures.append({"label": ch_dir, "reason": f"This chart could not be read: {exc}"})
             continue
         if meta.get("title"):
             ch_records.append((ch_dir, meta))
@@ -540,14 +540,14 @@ def _build_conversion_jobs(rs_inputs, ch_root, batch_mode, resolver, log_callbac
     for rs_input in rs_inputs:
         psarcs = _list_psarc_files(rs_input)
         if not psarcs:
-            failures.append({"label": rs_input, "reason": "No PSARC files were found."})
+            failures.append({"label": rs_input, "reason": "No Rocksmith songs were found here."})
             continue
         for psarc_path in psarcs:
             try:
                 songs = _read_psarc_songs(psarc_path)
                 if not songs:
                     failures.append({"label": os.path.basename(psarc_path),
-                                     "reason": "Song artist/title metadata was not found."})
+                                     "reason": "The file does not give the song's name."})
                     continue
                 for rs_meta in songs:
                     candidates = []
@@ -566,17 +566,17 @@ def _build_conversion_jobs(rs_inputs, ch_root, batch_mode, resolver, log_callbac
                     taken.update(map(str, versions))
                     if versions:
                         jobs.append({"rs_path": psarc_path, "ch_dir": versions[0],
-                                     "versions": versions, "name": _song_name(rs_meta)})
+                                     "versions": versions, "name": _song_name(rs_meta), "meta": rs_meta})
                     else:
                         failures.append({"label": f"{rs_meta['artist']} — {rs_meta['title']}",
-                                         "reason": "No Clone Hero or Rock Band match found.",
+                                         "reason": "No matching Clone Hero, Rock Band or Guitar Hero song was found.",
                                          "candidates": candidates})
             except Exception as exc:
                 failures.append({"label": os.path.basename(psarc_path), "reason": str(exc)})
 
     if skipped:
-        log_callback(f"Skipped {skipped} bundled song(s) with no Clone Hero chart.")
-    log_callback(f"Matched {len(jobs)} song pair(s); {len(failures)} unmatched or ambiguous.")
+        log_callback(f"Songs in packs with no match, left out: {skipped}.")
+    log_callback(f"Songs matched: {len(jobs)}. Not matched: {len(failures)}.")
     if without_rocksmith:
         jobs += _jobs_without_rocksmith(
             [x for x in ch_records if str(x[0]) not in taken], log_callback)
@@ -682,41 +682,71 @@ def _prepare_ffmpeg():
     )
 
 
-def _archive_previous_output(out_path, log_callback):
-    """Move everything already in the output folder (subfolders included) into
-    an Archive folder one level up, so each run starts with an empty output
-    folder and earlier results stay available for comparison."""
-    try:
-        names = os.listdir(out_path)
-    except OSError:
-        return
-    if not names:
-        return
-    parent = os.path.dirname(os.path.abspath(out_path))
-    archive_dir = os.path.join(parent, "Archive", time.strftime("%Y-%m-%d %H-%M-%S"))
-    os.makedirs(archive_dir, exist_ok=True)
-    moved = 0
-    for name in names:
-        try:
-            shutil.move(os.path.join(out_path, name), os.path.join(archive_dir, name))
-            moved += 1
-        except Exception as exc:
-            log_callback(f"Could not archive {name}: {exc}")
-    log_callback(f"Archived {moved} earlier item(s) from the output folder to: {archive_dir}")
+class AlreadyMade(Exception):
+    """The song is in the output folder already and is to be left alone."""
+
+
+def _both_names(base):
+    return [base + ".feedpak", base + " - Check timing.feedpak"]
+
+
+class _Place:
+    """Where a finished song goes, and what becomes of one already there.
+
+    ``choice`` is "skip", "replace", "keep" (both) or "archive". Used as a
+    context: an archived song is put back if making the new one fails."""
+
+    def __init__(self, base, choice, archive_dir, log, without_rocksmith=False):
+        self.base, self.note, self.log = base, "", log
+        self.old = [path for path in _both_names(base) if os.path.exists(path)]
+        self.archive_dir = archive_dir if choice == "archive" else None
+        self.moved = []
+        if not self.old:
+            return
+        if choice == "keep":
+            number = 2
+            while any(map(os.path.exists, _both_names(f"{base} ({number})"))):
+                number += 1
+            self.note = f" ({number})"
+            self.base, self.old = base + self.note, []
+        elif choice not in ("replace", "archive"):
+            raise AlreadyMade("Already made.")
+        elif without_rocksmith:         # never lose the fuller one
+            import songmerge_core
+            if not all(map(songmerge_core.made_without_rocksmith, self.old)):
+                raise AlreadyMade("Already made with its Rocksmith parts.")
+
+    def __enter__(self):
+        if self.archive_dir:
+            for path in self.old:
+                os.makedirs(self.archive_dir, exist_ok=True)
+                kept = os.path.join(self.archive_dir, os.path.basename(path))
+                shutil.move(path, kept)
+                self.moved.append((kept, path))
+                self.log(f"Moved the old one to: {kept}")
+        return self
+
+    def __exit__(self, problem, *_rest):
+        if problem:
+            for kept, path in self.moved:
+                shutil.move(kept, path)
+                self.log(f"Put the old one back: {path}")
+        return False
+
+    def tidy(self, made):
+        """Remove the replaced song if it was saved under the other name."""
+        if not self.archive_dir:
+            for path in self.old:
+                if path != made and os.path.exists(path):
+                    os.remove(path)
 
 
 def _merge_with_clonepack(ch_dir, feedpak_path, output_path, config, log_callback,
-                          versions=(), progress=None):
+                          versions=(), progress=None, title_note=""):
     """SongMerge's own merge, built on clonepack."""
 
     if not os.path.isdir(ch_dir):
         raise FileNotFoundError(f"Clone Hero folder not found:\n{ch_dir}")
-    if os.path.exists(output_path) and not config.get("overwrite", False):
-        raise FileExistsError(
-            "The final output already exists:\n"
-            f"{output_path}\n\n"
-            "Tick Replace songs already made or remove the existing file."
-        )
     import clonepack_stage
     import songmerge_core
     clonepack_stage.prepare_clonepack(_resource_directories())
@@ -739,39 +769,39 @@ def _merge_with_clonepack(ch_dir, feedpak_path, output_path, config, log_callbac
         include_vocals=bool(config.get("include_vocals", True)),
         converted=converted,
         drums=drums,
+        even=bool(config.get("normalize_audio", True)),
+        title_note=title_note,
     )
     log_callback(f"Created merged package: {result}")
     return result
 
 
-def _make_without_rocksmith(ch_dir, meta, out_path, config, log_callback, made_already):
+def _make_without_rocksmith(ch_dir, meta, out_path, config, log_callback, made_already,
+                            choice, archive_dir):
     """(the FeedPak written, a remark for the user or "")"""
     import clonepack_stage
     import songmerge_core
     clonepack_stage.prepare_clonepack(_resource_directories())
     base = os.path.join(out_path, _song_file_name(meta))
-    path = base + ".feedpak"
-    for there in (path, base + " - Check timing.feedpak"):
-        if there in made_already:
-            raise FileExistsError(f"Another song in this run already created {os.path.basename(there)}.")
-        if os.path.exists(there):
-            if not songmerge_core.made_without_rocksmith(there):    # never lose the fuller one
-                raise FileExistsError("Already made with Rocksmith parts, so it was left alone.")
-            if not config.get("overwrite", False):
-                raise FileExistsError("Already made. Tick Replace songs already made to make it again.")
-    remark = songmerge_core.standalone(
-        ch_dir, path, _prepare_ffmpeg(), log_callback,
-        {"open_hats": bool(config.get("advanced_hihats", True)),
-         "fix_crashes": bool(config.get("crash_correction", False)),
-         "flams": bool(config.get("flams", False))},
-        bool(config.get("normalize_audio", True)), bool(config.get("include_vocals", True)))
+    if set(_both_names(base)) & set(made_already):
+        raise FileExistsError("Another song with the same name was made in this run.")
+    with _Place(base, choice, archive_dir, log_callback, without_rocksmith=True) as place:
+        path = place.base + ".feedpak"
+        remark = songmerge_core.standalone(
+            ch_dir, path, _prepare_ffmpeg(), log_callback,
+            {"open_hats": bool(config.get("advanced_hihats", True)),
+             "fix_crashes": bool(config.get("crash_correction", False)),
+             "flams": bool(config.get("flams", False))},
+            bool(config.get("normalize_audio", True)), bool(config.get("include_vocals", True)),
+            title_note=place.note)
+    place.tidy(path)
     log_callback(f"Created: {path}")
     return path, remark
 
 
 def run_conversion(config, progress_callback, log_callback, on_complete):
     if not _conversion_lock.acquire(blocking=False):
-        on_complete(False, "A conversion is already running.")
+        on_complete(False, "Songs are already being merged.")
         return
 
     try:
@@ -789,14 +819,15 @@ def run_conversion(config, progress_callback, log_callback, on_complete):
 
         without_rocksmith = bool(config.get("without_rocksmith", False))
         if not (rs_inputs or without_rocksmith) or any(not os.path.exists(path) for path in rs_inputs):
-            raise FileNotFoundError("Select an existing Rocksmith PSARC file or library folder.")
+            raise FileNotFoundError("The Rocksmith song or folder was not found.")
         if not ch_path or not os.path.isdir(ch_path):
-            raise FileNotFoundError("Select a Clone Hero song folder or library folder.")
+            raise FileNotFoundError("The Clone Hero, Rock Band or Guitar Hero folder was not found.")
 
         os.makedirs(out_path, exist_ok=True)
-        if config.get("archive_previous", False):
-            _archive_previous_output(out_path, log_callback)
-        log_callback("Preparing Rocksmith and Clone Hero song matches...")
+        choice = config.get("already_made", "skip")
+        archive_dir = os.path.join(os.path.dirname(out_path), "Archive",
+                                   time.strftime("%Y-%m-%d %H-%M-%S"))
+        log_callback("Finding matching songs...")
         log_callback(f"Rocksmith input: {', '.join(rs_inputs)}")
         log_callback(f"Clone Hero input: {ch_path}")
         log_callback(f"Output folder: {out_path}")
@@ -819,11 +850,11 @@ def run_conversion(config, progress_callback, log_callback, on_complete):
         from psarc2feedpak.settings import Options
 
         conversion_options = Options(
-            include_audio=bool(config.get("stems", True)),
             normalize_audio=bool(config.get("normalize_audio", True)),
         )
         successes = []
         failures = list(matching_failures)
+        skipped_songs = []
         song_done = config.get("song_done") or (lambda *_about: None)
         stop = config.get("stop")
 
@@ -846,6 +877,10 @@ def run_conversion(config, progress_callback, log_callback, on_complete):
 
                 step(0.0, "reading Rocksmith file" if rs_path else "reading the song")
                 try:
+                    if choice == "skip" and job.get("meta"):    # before any slow work
+                        there = _both_names(os.path.join(out_path, _song_file_name(job["meta"])))
+                        if any(os.path.exists(x) for x in there) and not set(there) & set(successes):
+                            raise AlreadyMade("Already made.")
                     job_dir = os.path.join(work_dir, str(index))
                     os.makedirs(job_dir, exist_ok=True)
                     if not all(isinstance(v, str) for v in job.get("versions") or [job["ch_dir"]]):
@@ -855,7 +890,8 @@ def run_conversion(config, progress_callback, log_callback, on_complete):
                     if not rs_path:
                         step(0.4, "making the song without Rocksmith")
                         made, remark = _make_without_rocksmith(
-                            ch_dir, job["meta"], out_path, config, log_callback, successes)
+                            ch_dir, job["meta"], out_path, config, log_callback, successes,
+                            choice, archive_dir)
                         step(1.0, "finished")
                         successes.append(made)
                         song_done(name, "Done", remark)
@@ -866,60 +902,46 @@ def run_conversion(config, progress_callback, log_callback, on_complete):
                         log=log_callback,
                     )
                     if not written:
-                        raise ConversionError("PSARC conversion produced no FeedPak.")
+                        raise ConversionError("The Rocksmith file could not be converted.")
                     if len(written) != 1:
                         raise ConversionError(
-                            f"This PSARC produced {len(written)} FeedPaks; select its songs individually."
+                            f"{len(written)} songs in this Rocksmith file match. Choose one song's folder at a time."
                         )
                     feedpak_path = os.path.abspath(str(written[0]))
                     if not os.path.isfile(feedpak_path):
                         raise FileNotFoundError(f"Converted FeedPak not found: {feedpak_path}")
-                    final_path = os.path.join(out_path, os.path.basename(feedpak_path))
-                    output_base, output_ext = os.path.splitext(final_path)
-                    review_path = output_base + " - Check timing" + output_ext
+                    base = os.path.join(
+                        out_path, os.path.splitext(os.path.basename(feedpak_path))[0])
                     # Two songs in one run can share a file name (for example the
                     # same song from two games). Tell them apart by the Clone Hero
                     # folder they came from rather than failing.
-                    if final_path in successes or review_path in successes:
-                        label = re.sub(
+                    if set(_both_names(base)) & set(successes):
+                        folder = re.sub(
                             r'[<>:"/\\|?*]', "",
                             os.path.basename(os.path.dirname(origins[ch_dir]))
                             or os.path.basename(origins[ch_dir]),
                         ).strip()
-                        final_path = f"{output_base} ({label}){output_ext}"
-                        review_path = f"{output_base} ({label}) - Check timing{output_ext}"
-                        if final_path in successes or review_path in successes:
+                        base = f"{base} ({folder})"
+                        if set(_both_names(base)) & set(successes):
                             raise FileExistsError(
-                                "Another song in this run already created "
-                                f"{os.path.basename(final_path)}."
-                            )
-                    if not config.get("overwrite", False):
-                        existing_outputs = [
-                            path for path in (final_path, review_path)
-                            if os.path.exists(path)
-                        ]
-                        if existing_outputs:
-                            raise FileExistsError(
-                                "Output already exists:\n"
-                                + "\n".join(existing_outputs)
-                                + "\n\nTick Replace songs already made or remove the existing file."
-                            )
-
-                    step(0.4, "matching Clone Hero drums")
-                    merged_path = _merge_with_clonepack(
-                        ch_dir, feedpak_path, final_path, config, log_callback,
-                        versions,
-                        lambda n, of: step(0.4 + 0.4 * (n - 1) / of,
-                                           f"comparing Clone Hero version {n} of {of}"),
-                    )
+                                "Another song with the same name was made in this run.")
+                    with _Place(base, choice, archive_dir, log_callback) as place:
+                        step(0.4, "matching the drums")
+                        merged_path = _merge_with_clonepack(
+                            ch_dir, feedpak_path, place.base + ".feedpak", config, log_callback,
+                            versions,
+                            lambda n, of: step(0.4 + 0.4 * (n - 1) / of,
+                                               f"comparing version {n} of {of}"),
+                            place.note,
+                        )
+                    place.tidy(merged_path)
                     step(1.0, "finished")
-                    alternate_path = (
-                        review_path if merged_path == final_path else final_path
-                    )
-                    if config.get("overwrite", False) and os.path.exists(alternate_path):
-                        os.remove(alternate_path)
                     successes.append(merged_path)
-                    song_done(name, "Done, check timing" if merged_path == review_path else "Done", "")
+                    song_done(name, "Done, check timing" if merged_path.endswith(" - Check timing.feedpak") else "Done", "")
+                except AlreadyMade as exc:
+                    skipped_songs.append(name)
+                    song_done(name, "Skipped", str(exc))
+                    log_callback(f"Skipped: {name}: {exc}")
                 except Exception as exc:
                     failures.append({"label": label, "reason": str(exc)})
                     song_done(name, "Not made", str(exc))
@@ -930,7 +952,7 @@ def run_conversion(config, progress_callback, log_callback, on_complete):
                 finally:        # a long batch must not pile up unpacked songs
                     shutil.rmtree(os.path.join(work_dir, str(index)), ignore_errors=True)
 
-        summary_lines = [f"Batch complete: {len(successes)} succeeded; {len(failures)} failed, skipped, or unmatched."]
+        summary_lines = [f"Finished: {len(successes)} made, {len(skipped_songs)} skipped, {len(failures)} not made."]
         if successes:
             summary_lines += ["", "Created:"] + successes
         if failures:
@@ -946,7 +968,7 @@ def run_conversion(config, progress_callback, log_callback, on_complete):
         details = traceback.format_exc()
         log_callback(f"Conversion failed: {exc}\n{details}")
         _beep(False)
-        on_complete(False, f"Conversion or merge failed:\n{exc}")
+        on_complete(False, f"Nothing was made:\n{exc}")
 
     finally:
         _conversion_lock.release()

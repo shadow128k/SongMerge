@@ -1,41 +1,40 @@
-# SongMerge User Guide
+# SongMerge user manual
 
-SongMerge combines a Rocksmith PSARC and its matching Clone Hero, Rock Band or Guitar Hero song into one FeedPak with every playable part from both.
+SongMerge combines a Rocksmith song with the same song from Clone Hero, Rock Band or Guitar Hero. You get one song for feedBack with the playable parts from both.
 
 ## Before you start
 
-- Have the Rocksmith `.psarc` file and its matching Clone Hero song folder available.
-- A Clone Hero folder normally contains `notes.mid` or `notes.chart`, plus `song.ini`. Its audio files are used when available to help with alignment.
-- For one song, choose the exact PSARC and exact Clone Hero folder. For a collection, choose the two library folders.
-- Keep the complete onedir `SongMerge` folder together when moving or sharing the app. Run `SongMerge.exe` from inside that folder; the executable needs its bundled `_internal` and `tools` folders.
+- You need the Rocksmith song (a file ending in `.psarc`) and the matching Clone Hero song folder.
+- A Clone Hero song folder holds `notes.mid` or `notes.chart`, and usually `song.ini` and the song's audio. SongMerge uses the audio to line the two songs up.
+- Keep everything in the `SongMerge` folder together if you move or share it. `SongMerge.exe` needs the `_internal` and `tools` folders beside it.
 
-## Convert one song
+## Merge one song
 
 1. Under **Rocksmith songs**, click **Choose songs** and pick one song file.
-2. Under **Clone Hero, Rock Band, Guitar Hero**, click **Choose folder** and pick the matching song's folder.
+2. Under **Clone Hero, Rock Band or Guitar Hero**, click **Choose folder** and pick the matching song's folder.
 3. **Save finished songs to** shows where the song will go. Click **Change** to use another folder.
 4. Click **Merge songs**.
 
 While it works, the highway shows how far through the whole job SongMerge is, with the time left beside it. The time is worked out from how long your songs take, so the very first song you ever merge shows no time. **Show details** opens the full log. With more than one song, **Stop after this song** finishes the current one and then stops.
 
-SongMerge writes one final `.feedpak` per processed song to the output folder. It does not leave a separate Rocksmith-only intermediate package there, and it does not add a `+ch` suffix. Every playable part from both songs is included:
+Each finished song is one file ending in `.feedpak`. It holds the playable parts from both songs:
 
 - Rocksmith: all guitar and bass parts, with full tone settings and chord details.
-- Clone Hero: drums, pro keys, vocal sheet music, pro guitar and bass, and the separate instrument tracks when the song has them.
-- When both have the same guitar or bass part you get both; the Rocksmith one is named, for example, "Lead (Rocksmith)".
+- Clone Hero: drums, Pro Keys, vocal sheet music, Pro Guitar and Pro Bass, and the separate instrument tracks when the song has them.
+- When both have the same guitar or bass part, you get both. The Rocksmith one is named, for example, "Lead (Rocksmith)".
 
 Five-button guitar, bass and keys are left out. Extra versions of a Rocksmith part are named "Alt. Lead" or "Bonus Lead". The genre and chart makers are passed on when the song files name them.
 
-SongMerge lines the songs up by comparing the two recordings all the way through. If they cannot be matched (a live version or a different edit) it uses the lyrics, notes and measures instead. When it is still unsure, the filename ends in `- Check timing`. Review that song's drum alignment in FeedBack; the suffix flags timing uncertainty, not a percentage compatibility rating. Bass support may be unavailable on a song without causing this warning.
+SongMerge lines the songs up by comparing the two recordings all the way through. If they cannot be matched (a live version or a different edit), it uses the lyrics, notes and measures instead. When it is still unsure, the file name ends in `- Check timing`. Play that song in feedBack and listen to whether the drums line up.
 
-## Convert a batch
+## Merge many songs
 
-1. Choose a Rocksmith folder containing PSARC files.
-2. Choose a Clone Hero library folder containing song subfolders.
+1. Choose your Rocksmith folder.
+2. Choose your Clone Hero folder.
 3. Leave **Merge all matching songs** ticked.
-4. Check the save folder and click **Merge songs**.
+4. Check where the songs will be saved, then click **Merge songs**.
 
-SongMerge matches songs by artist and title. Songs that fail or cannot be matched are reported, while batch processing continues where possible.
+SongMerge matches songs by artist and title. If one song cannot be made, it carries on with the rest. **Show details** lists the songs that were not made and why.
 
 ## Songs without Rocksmith
 
@@ -46,7 +45,7 @@ Some Clone Hero and Rock Band 3 songs have Pro Guitar or Pro Bass: real strings 
 3. Choose your Rocksmith folder to make only the songs that are not in it, as well as the normal merges. Or leave the Rocksmith box empty to make every song that has Pro Guitar or Pro Bass.
 4. Click **Merge songs**.
 
-- These songs have no Rocksmith tones, and use the Clone Hero recording.
+- These songs have no Rocksmith tones and use the Clone Hero recording.
 - A song already made with Rocksmith parts is never replaced by one without them.
 - If you pick single Rocksmith files instead of a folder, this option does nothing.
 - Most of these charts do not say how the guitar is tuned. SongMerge works out Drop D from the chords when it is clear, and otherwise uses standard tuning. The finished list tells you when that happened. If a song sounds wrong against the recording, the tuning is the first thing to check.
@@ -84,74 +83,78 @@ The log lists each version, how well it fits and which one was used. Comparing t
 
 The names must be close enough to match. Notes in brackets such as "(Live)" or "(Rock Band 2)" are ignored.
 
-If one Clone Hero song matches several Rocksmith files, SongMerge still asks you which Rocksmith file to use.
+If one Clone Hero song matches several Rocksmith songs, SongMerge asks you which one to use.
 
-## Settings
+## Options
 
-### Drums
-
-Five-lane and four-lane Pro Drums charts are both handled automatically; there is nothing to choose.
+Five-lane and four-lane drums are both handled automatically, so there is nothing to choose.
 
 ### Adjust timing by hand
 
 Click **Adjust timing by hand** to show these two boxes.
 
-- **Move drums (ms)** overrides automatic alignment. Leave it blank to use automatic alignment.
-- **Fine nudge (ms)** is added to the automatic alignment or manual offset.
-- Positive values move Clone Hero notes later; negative values move them earlier.
-- In batch mode, these values apply to every song in the batch.
+- **Move drums (ms)** replaces the automatic timing. Leave it empty to use the automatic timing.
+- **Fine nudge (ms)** is added on top of the automatic timing or your own number.
+- Higher numbers move the Clone Hero notes later. Lower numbers, below zero, move them earlier.
+- When you merge many songs, the numbers apply to all of them.
+- Songs without Rocksmith ignore both numbers.
 
-A constant offset can correct a song that is uniformly early or late. If the drums gradually drift across the song, the timing map or tempo/meter interpretation is likely the issue; a constant offset will not fix that drift.
+These help when the drums are early or late by the same amount all the way through. They cannot fix drums that drift further off as the song goes on.
 
-### Song and file options
+### Song
 
-- **Rocksmith audio** is checked by default and includes Rocksmith audio in the package.
-- **Even loudness** is checked by default and sets every song to the same loudness (-16 LUFS, -1 dBTP). Uncheck it to keep the source loudness.
-- **Merge all matching songs** is checked by default. Every chosen Rocksmith song that has a match is merged, one after another.
-- **Songs without Rocksmith** is off by default. See "Songs without Rocksmith" above.
-- **Archive older songs first** is off by default. When checked, everything in the output folder, including subfolders, is first moved to an Archive folder beside it.
-- **Replace songs already made** is off by default. If an output name already exists, the conversion stops for that song. Check this option to replace it.
+- **Loudness normalisation** is ticked to begin with. It sets every song to the same loudness (-16 LUFS, with peaks no higher than -1 dB). A song with very sharp peaks may stay a little quieter. Untick it to keep the original loudness.
+- **Vocal sheet music** is ticked to begin with. It adds the sung notes as sheet music. Lyrics are kept either way.
+
+### Files
+
+- **Merge all matching songs** is ticked to begin with. Every chosen Rocksmith song that has a match is merged, one after another.
+- **Songs without Rocksmith** starts off. See "Songs without Rocksmith" above.
+- **If a song is already made** decides what happens when the song is already in your save folder:
+  - **Skip it** leaves the old one alone and moves on to the next song.
+  - **Replace it** puts the new one in its place.
+  - **Keep both** saves the new one with a number, such as "Breed (2)", in both its file name and its title.
+  - **Archive the old one** moves the old one to an `Archive` folder beside your save folder, then saves the new one. Other songs are not moved.
 
 ### Pro Drums (BETA)
 
-These extras are still being tried out. They only affect songs with a Rock Band chart that includes the animated drummer.
+These extras are still being tried out. They only affect songs with a Rock Band chart that includes the animated drummer's movements.
 
-- **Advanced hi-hats** is checked by default. Rock Band charts include the movements of an animated drummer, which show when the hi-hat is open and when a hi-hat hit was charted on another cymbal's color. SongMerge uses them to write open and closed hi-hats. Uncheck it to go by the chart colors alone.
-- **Crash correction** is off by default. When checked, the same movements are used to write a crash that was charted as a ride or hi-hat as a crash. It also tells the left crash from the right. SongMerge writes the crash that was really struck; which lane each crash uses is up to the player app. Where both share a lane, the two notes of a double crash sit on top of each other. Charts without an animated drummer are not changed by either option.
-- **Flams** is off by default. When the animated drummer strikes the snare with both hands, the chart shows a snare and a high tom together. When checked, SongMerge writes these as one snare hit marked as a flam. The chart cannot tell a true flam from both sticks landing together.
+- **Open hi-hat detection** is ticked to begin with. The drummer's movements show when the hi-hat is open, and when a hi-hat hit was charted as another cymbal. SongMerge uses them to write open and closed hi-hats. Untick it to go by the chart alone.
+- **Crash correction** starts off. It uses the same movements to find crashes that were charted as a ride or hi-hat, and writes them as crashes. It also tells the left crash from the right. Which lane each crash uses is up to the player app. Where both share a lane, the two notes of a double crash sit on top of each other.
+- **Flams** starts off. When the drummer hits the snare with both hands, the chart shows a snare and a high tom together. This writes them as one snare hit marked as a flam. The chart cannot tell a true flam from both sticks landing together.
 
-## Vocals in FeedBack
+## Vocals in feedBack
 
-**Vocals** is checked by default. SongMerge prefers pitched vocal events from the Rocksmith package and falls back to pitched notes in a Clone Hero MIDI chart. Clone Hero vocal notes and lyrics are shifted onto the Rocksmith song timeline. When Clone Hero supplies the fallback pitches, SongMerge uses the matching aligned Clone Hero lyrics and writes the `vocal_pitch.json` sidecar used by karaoke visualizations. Uncheck the option to omit a generated Vocals notation arrangement; existing Rocksmith content and lyric text remain in the package. SongMerge packages the vocal data; it does not install FeedBack plugins.
+SongMerge uses the sung notes from the Rocksmith song when it has them, and the Clone Hero ones when it does not.
 
-To sing along in FeedBack, open the song in the player and choose **Karaoke Highway** under **Visualization & quality**. The visualization shows lyric syllables and pitch targets during vocal phrases. The Vocals entry may appear blank in FeedBack's Song Editor: that editor does not expose a standard note-editing lane for this notation-only vocal arrangement. A blank editor lane does not mean the FeedPak lacks vocals. If Karaoke Highway shows lyrics but no pitch targets, check that the selected FeedPak includes pitched vocal events and that the vocal visualization is active.
+To sing along, open the song in the player and choose **Karaoke Highway** under **Visualization & quality**. It shows the lyrics and the notes to sing.
 
-## Alignment notes
+The Vocals part may look blank in feedBack's Song Editor, because the editor has no lane for sheet music. That does not mean the vocals are missing.
 
-Clone Hero timing is moved onto the Rocksmith recording with one straight-line shift: a steady offset plus a slow drift. SongMerge finds that line by comparing the two recordings through the whole song, and falls back to lyrics and Lead/Bass notes when they cannot be matched. If the speed difference itself changes slowly through the song, it uses one gentle curve for the whole song instead. Notes are not snapped to a grid.
+## How the timing works
+
+Clone Hero timing is moved onto the Rocksmith recording with one straight-line shift: a steady offset plus a slow drift. SongMerge finds that line by comparing the two recordings through the whole song, and falls back to the lyrics and the lead and bass notes when they cannot be matched. If the speed difference itself changes slowly through the song, it uses one gentle curve for the whole song instead. Notes are not snapped to a grid.
 
 If the two recordings are different (a re-recording, or one that plays faster) but the song is laid out the same, SongMerge lines them up measure by measure instead. It only does this when the guitar and bass notes and the drum sound clearly agree all the way through. The separate instrument tracks are then left out, because they belong to the other recording. A re-recording can have slightly different drum fills, so listen to these songs.
 
 Sometimes the notes themselves wander off the recording, on the Rocksmith or the Clone Hero side. When the recording clearly shows which side is wrong, SongMerge moves that side back onto it: measure lines, guitar, bass and tone changes for Rocksmith; drums and other Clone Hero notes for Clone Hero. The log then says "steadied" and gives the times.
 
-Review converted songs in FeedBack, especially songs with tempo or time-signature changes. The audio and guide comparisons are timing aids; they are not a guarantee that every drum note is correct. Manual offset/nudge controls can help with a uniform shift, but they cannot repair section-by-section drift.
+Listen to finished songs in feedBack, especially ones that change speed or time signature. The comparisons are a good guide, but they cannot promise that every drum note is right.
 
 ## Troubleshooting
 
 - **Rock Band or Guitar Hero files were left out:** SongMerge could not find Onyx. See "Rock Band and Guitar Hero songs" above.
 - **A Rock Band file is incomplete:** the download was cut off. Download it again.
-- **No matching song found:** check that the Clone Hero folder has a chart file and that `song.ini` artist/title fields match the PSARC.
-- **SongMerge asks you to choose a Rocksmith file:** several of them match the Clone Hero song. The percentage shown is only how close the names are.
-- **You want a different Clone Hero version from the one SongMerge used:** choose that version's own folder and one Rocksmith file.
-- **Output already exists:** tick **Replace songs already made** or select a different output folder.
-- **The drums are uniformly early or late:** use a small manual offset or fine nudge and inspect the result.
-- **The drums drift more as the song progresses:** this is not a simple offset problem. The two recordings are probably different versions; add another Clone Hero version of the song to your Clone Hero folder and convert it again.
-- **The Vocals arrangement is listed but appears blank in Song Editor:** this is expected for the notation-only vocal arrangement; use Karaoke Highway in the player to view lyrics and pitch targets.
-- **Karaoke Highway shows lyrics but no pitch targets:** confirm that the selected FeedPak includes pitched vocal events and that Karaoke Highway is the active visualization.
+- **No matching song was found:** check that the Clone Hero folder has a chart, and that the artist and title in `song.ini` match the Rocksmith song.
+- **SongMerge asks you to choose a Rocksmith song:** several of them match. The percentage is only how close the names are.
+- **You want a different Clone Hero version from the one SongMerge used:** choose that version's own folder and one Rocksmith song.
+- **A song says "Skipped":** it is already in your save folder. Change **If a song is already made** to make it again.
+- **The drums are early or late all the way through:** click **Adjust timing by hand** and try a small number in **Fine nudge (ms)**.
+- **The drums drift further off as the song goes on:** the two recordings are probably different versions. Add another Clone Hero version of the song to your Clone Hero folder and merge it again.
+- **Karaoke Highway shows lyrics but no notes to sing:** neither song has the sung notes.
 
 ## Current limits
 
 - Five-button guitar, bass and keys are not included.
-- Even loudness does not yet change the sound of merged songs that use Clone Hero Pro Guitar or Pro Bass.
-- Songs with uncertain timing, such as most live versions and different edits, are only flagged, not fixed.
-- The packaged app has been smoke-checked for startup, conversion, sequential matching, and multiple-match selection. Separate UI checks are still needed for overwrite prompts, and manual offset/nudge entry.
+- Songs with uncertain timing, such as most live versions and different edits, are only marked, not fixed.
