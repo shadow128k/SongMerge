@@ -1,6 +1,6 @@
 # SongMerge User Guide
 
-SongMerge combines a Rocksmith PSARC and its matching Clone Hero (or Rock Band 3) song into one FeedPak with every playable part from both.
+SongMerge combines a Rocksmith PSARC and its matching Clone Hero, Rock Band or Guitar Hero song into one FeedPak with every playable part from both.
 
 ## Before you start
 
@@ -36,19 +36,23 @@ SongMerge lines the songs up by comparing the two recordings all the way through
 
 SongMerge matches songs by artist and title. Songs that fail or cannot be matched are reported, while batch processing continues where possible.
 
-## Rock Band 3 songs
+## Rock Band and Guitar Hero songs
 
-SongMerge can also use Rock Band 3 songs made for the Xbox 360. These are single files, often with a name ending in `_rb3con`.
+SongMerge can also use songs made for the Rock Band and Guitar Hero games:
+
+- **Xbox 360:** single song files, often with a name ending in `_rb3con` or `_rb2con`.
+- **PlayStation 3:** files ending in `.pkg`.
+- **Wii:** these usually come as a zip holding two folders, ending `_meta` and `_song`. Unzip it and keep the two folders together.
 
 1. SongMerge needs a free program called Onyx, which does not come with it. Download the **command-line** version for Windows from [Onyx's own page](https://github.com/mtolly/onyx/releases).
 2. Unzip it, rename the folder to `onyx`, and put it in `Documents\SongMerge`. `onyx.exe` should be directly inside that folder.
-3. Put your Rock Band files anywhere in your Clone Hero folder, but not inside one song's own folder. Then choose the whole folder as usual.
+3. Put your game files anywhere in your Clone Hero folder, but not inside one song's own folder. Then choose the whole folder as usual.
 
-SongMerge only converts the Rock Band songs that match one of your Rocksmith songs, which can take about half a minute each. The converted copy is temporary, and your own files are not changed. From there the song is treated like any other Clone Hero version. Song packs work too.
+SongMerge only converts the songs that match one of your Rocksmith songs, which can take from half a minute to a few minutes each. The converted copy is temporary, and your own files are not changed. From there the song is treated like any other Clone Hero version. Song packs work too.
 
-The sound in some Rock Band files is locked, and Onyx may unlock it. The law on that differs between countries, so only use songs you are allowed to use.
+The sound in some game files is locked, and Onyx may unlock it. The law on that differs between countries, so only use songs you are allowed to use.
 
-Other Rock Band and Guitar Hero games have not been tested.
+Tried so far: Rock Band 2 and 3, Guitar Hero III and Guitar Hero: Warriors of Rock. SongMerge also passes other files that Onyx can open, such as copied game discs and songs from the other Guitar Hero games, but those have not been tried.
 
 ## Several versions of the same song
 
@@ -113,7 +117,7 @@ Review converted songs in FeedBack, especially songs with tempo or time-signatur
 
 ## Troubleshooting
 
-- **Rock Band files were left out:** SongMerge could not find Onyx. See "Rock Band 3 songs" above.
+- **Rock Band or Guitar Hero files were left out:** SongMerge could not find Onyx. See "Rock Band and Guitar Hero songs" above.
 - **A Rock Band file is incomplete:** the download was cut off. Download it again.
 - **No matching song found:** check that the Clone Hero folder has a chart file and that `song.ini` artist/title fields match the PSARC.
 - **SongMerge asks you to choose a Rocksmith file:** several of them match the Clone Hero song. The percentage shown is only how close the names are.

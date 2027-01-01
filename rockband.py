@@ -1,8 +1,9 @@
-"""Read Rock Band 3 song files (Xbox 360 "CON"/"LIVE") through Onyx.
+"""Read Rock Band and Guitar Hero songs through Onyx.
 
 Onyx (https://github.com/mtolly/onyx) is a separate GPL program that is run, not
-bundled. Names are read straight from the file so a library can be matched
-without converting it; only a matched song is turned into a Clone Hero folder.
+bundled. Names are read first (straight from a Rock Band Xbox 360 file or song
+folder, by asking Onyx for anything else) so a library can be matched without
+converting it; only a matched song is turned into a Clone Hero folder.
 """
 
 import hashlib
@@ -20,16 +21,22 @@ _MAX_DTA = 32 * 1024 * 1024
 _OTHER_FILES = {
     ".ogg", ".opus", ".mp3", ".wav", ".flac", ".mid", ".chart", ".ini", ".png",
     ".jpg", ".jpeg", ".mp4", ".webm", ".avi", ".txt", ".zip", ".rar", ".7z",
-    ".exe", ".dll", ".psarc", ".feedpak", ".sng", ".pdf", ".json", ".iso",
+    ".exe", ".dll", ".psarc", ".feedpak", ".sng", ".pdf", ".json",
 }
+# The file Onyx opens on a game disc that was copied to a folder.
+_DISC_FILES = {"main.hdr", "main_xbox.hdr", "main_ps3.hdr", "datap.hed", "default.xex"}
+# Where an Xbox 360 disc image names itself, by disc layout.
+_XBOX_MARKS = (0x10000, 0x2090000, 0xFDA0000, 0x18310000)
+_BIG = 512 * 1024 * 1024
 
 
 class RockBandSong:
-    """One song inside a Rock Band file; ``index`` is its place in a pack."""
+    """One song inside a game file; ``index`` is its place among ``count``."""
 
-    def __init__(self, path, index, artist, title):
-        self.path, self.index = path, index
+    def __init__(self, path, index, artist, title, count=1, folder=""):
+        self.path, self.index, self.count = path, index, count
         self.artist, self.title = artist, title
+        self.folder = folder        # the song's own folder name, from songs.dta
 
     def __str__(self):
         return f"{self.path} (song {self.index + 1})" if self.index else self.path
@@ -46,14 +53,37 @@ def find_onyx(app_directory):
     return None
 
 
+def _is_game_disc(fh):
+    fh.seek(0x8000)
+    if fh.read(19)[1:] == b"CD001\x01\0PLAYSTATION"[:18]:
+        return True
+    for place in _XBOX_MARKS:
+        fh.seek(place)
+        if fh.read(20) == b"MICROSOFT*XBOX*MEDIA":
+            return True
+    return False
+
+
 def is_song_file(path):
-    if os.path.splitext(path)[1].lower() in _OTHER_FILES:
+    name = os.path.basename(path).lower()
+    kind = os.path.splitext(name)[1]
+    if name == "songs.dta" or name in _DISC_FILES:
+        return True
+    if kind in _OTHER_FILES:
         return False
     try:
         with open(path, "rb") as fh:
-            return fh.read(4) in (b"CON ", b"LIVE")
+            if kind == ".iso":
+                return _is_game_disc(fh)
+            start = fh.read(8)
+            return (start[:4] in (b"CON ", b"LIVE", b"\x7fPKG")
+                    or kind == ".wad" and start[4:6] in (b"Is", b"ib", b"Bk"))
     except OSError:
         return False
+
+
+class NoSongList(ValueError):
+    pass
 
 
 def _dta_bytes(path):
@@ -115,7 +145,7 @@ def _dta_bytes(path):
                 block = int.from_bytes(entry[0x2F:0x32], "little")
                 data = read_chain(block, -(-size // _BLOCK), bool(entry[0x28] & 0x40))
                 return data[:size]
-    raise ValueError("no Rock Band song list inside")
+    raise NoSongList("no Rock Band song list inside")
 
 
 _TOKEN = re.compile(r';[^\n]*|"([^"]*)"|\'([^\']*)\'|([()])|([^\s()"\';]+)')
@@ -138,32 +168,96 @@ def _parse_dta(text):
     return root
 
 
-def read_songs(path):
-    """Every song in the file, without unpacking its audio."""
-    raw = _dta_bytes(path)
+def read_songs(path, onyx=None):
+    """Every song in the file. ``onyx`` is needed for all but Rock Band's own
+    Xbox 360 files and song folders."""
+    if os.path.basename(path).lower() == "songs.dta":
+        with open(path, "rb") as fh:
+            raw = fh.read(_MAX_DTA)
+    else:
+        with open(path, "rb") as fh:
+            xbox = fh.read(4) in (b"CON ", b"LIVE")
+        try:
+            raw = _dta_bytes(path) if xbox else None
+        except NoSongList:          # a Guitar Hero download
+            raw = None
+        if raw is None:
+            if not onyx:
+                raise ValueError("Onyx is needed to read it")
+            return _ask_onyx(path, onyx)
     try:
         text = raw.decode("utf-8-sig")
     except UnicodeDecodeError:
         text = raw.decode("latin-1")
-    songs = []
-    for index, entry in enumerate(x for x in _parse_dta(text) if isinstance(x, list)):
+    found = []
+    for entry in (x for x in _parse_dta(text) if isinstance(x, list)):
         values = {x[0].lower(): x[1] for x in entry
                   if isinstance(x, list) and len(x) > 1
                   and isinstance(x[0], str) and isinstance(x[1], str)}
-        songs.append(RockBandSong(path, index,
-                                  values.get("artist", "").replace("\\q", '"').strip(),
-                                  values.get("name", "").replace("\\q", '"').strip()))
-    if not any(song.title for song in songs):
+        audio = next((y[1] for x in entry if isinstance(x, list) and x and x[0] == "song"
+                      for y in x if isinstance(y, list) and len(y) > 1
+                      and y[0] == "name" and isinstance(y[1], str)), "")
+        found.append((values.get("artist", "").replace("\\q", '"').strip(),
+                      values.get("name", "").replace("\\q", '"').strip(),
+                      audio.rsplit("/", 1)[-1]))
+    if not any(title for _artist, title, _folder in found):
         raise ValueError("no song names inside")
-    return songs
+    return [RockBandSong(path, index, artist, title, len(found), folder)
+            for index, (artist, title, folder) in enumerate(found)]
+
+
+def _split_name(text):
+    """("Title", "Artist") from Onyx's "Title (Artist)"; either may hold brackets."""
+    depth = 0
+    for at in range(len(text) - 1, -1, -1):
+        depth += (text[at] == ")") - (text[at] == "(")
+        if not depth:
+            return text[:at].strip(), text[at + 1:-1].strip()
+    return text.strip(), ""
+
+
+def _ask_onyx(path, onyx):
+    """Names from Onyx: it lists a pack, and simply opens a single song."""
+    import yaml
+    with tempfile.TemporaryDirectory(prefix="songmerge-names-",
+                                     ignore_cleanup_errors=True) as room:
+        project = Path(room) / "project"
+        try:
+            _run(onyx, ["import", path, "--to", str(project)])
+        except OnyxError as exc:
+            listed = [_split_name(line.split(": ", 1)[1]) for line in exc.lines
+                      if re.match(r"\d+: .*\)$", line)]
+            if "Found more than 1 song" not in "\n".join(exc.lines) or not listed:
+                raise
+            return [RockBandSong(path, index, artist, title, len(listed))
+                    for index, (title, artist) in enumerate(listed)]
+        about = (yaml.safe_load((project / "song.yml").read_text(encoding="utf-8"))
+                 or {}).get("metadata") or {}
+    title = str(about.get("title") or "").strip()
+    if not title:
+        raise ValueError("no song names inside")
+    return [RockBandSong(path, 0, str(about.get("artist") or "").strip(), title)]
 
 
 def fingerprint(song):
     digest = hashlib.sha256()
+    size = os.path.getsize(song.path)
     with open(song.path, "rb") as fh:
-        for piece in iter(lambda: fh.read(1 << 20), b""):
-            digest.update(piece)
+        if size > _BIG:             # a whole disc: its start and size are enough
+            digest.update(str(size).encode() + fh.read(1 << 24))
+        else:
+            for piece in iter(lambda: fh.read(1 << 20), b""):
+                digest.update(piece)
     return ("rock band", digest.hexdigest(), song.index)
+
+
+class OnyxError(RuntimeError):
+    def __init__(self, lines):
+        self.lines = lines
+        # What went wrong comes before Onyx's list of what it was doing.
+        told = lines[:next((n for n, x in enumerate(lines)
+                            if x.startswith("Context (")), len(lines))]
+        super().__init__("Onyx could not open it: " + " / ".join(told[-3:]))
 
 
 def _run(onyx, args):
@@ -173,10 +267,61 @@ def _run(onyx, args):
     if done.returncode:
         lines = [x.strip() for x in done.stdout.decode("utf-8", "replace").splitlines()
                  if x.strip()]
-        raise RuntimeError("Onyx could not open it: " + " / ".join(lines[-3:]))
+        raise OnyxError(lines)
 
 
-def to_clone_hero(song, onyx, work_dir):
+def _song_folder(song, onyx, room, ffmpeg):
+    """A copy of one unpacked song, laid out the way Onyx expects.
+
+    Wii songs come as two folders ending _meta and _song, each with its own
+    ``songs`` folder inside.
+    """
+    if not song.folder or song.folder in (".", ".."):
+        raise RuntimeError("its song list does not name the song's folder.")
+    here = Path(song.path).parent
+    places = [here]
+    for up in list(here.parents)[:3]:
+        if up.name.lower().endswith("_meta"):
+            places.append(up.with_name(up.name[:-5] + "_song") / here.relative_to(up))
+    top = room / "unpacked"
+    for place in places:
+        if (place / song.folder).is_dir():
+            shutil.copytree(place / song.folder, top / "songs" / song.folder,
+                            dirs_exist_ok=True)
+    copy = top / "songs" / song.folder
+    if not copy.is_dir():
+        raise RuntimeError(f"its folder \"{song.folder}\" is missing.")
+    shutil.copyfile(song.path, top / "songs" / "songs.dta")
+    sound = copy / (song.folder + ".bik")
+    if sound.is_file() and not sound.with_suffix(".mogg").exists():
+        with open(sound, "rb") as fh:
+            plain = fh.read(3) in (b"BIK", b"KB2")
+        if plain and ffmpeg:        # Onyx only takes the locked kind
+            _unpack_wii_sound(sound, onyx, ffmpeg)
+    return top
+
+
+def _unpack_wii_sound(sound, onyx, ffmpeg):
+    hidden = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    about = subprocess.run([ffmpeg, "-hide_banner", "-i", str(sound)],
+                           stdin=subprocess.DEVNULL, capture_output=True,
+                           creationflags=hidden).stderr.decode("utf-8", "replace")
+    tracks = len(re.findall(r"Stream #0:\d+.*: Audio:", about))
+    if not tracks:
+        raise RuntimeError("its sound could not be read.")
+    ogg = sound.with_suffix(".ogg")
+    joined = "".join(f"[0:a:{n}]" for n in range(tracks)) + (
+        f"amerge=inputs={tracks}[a]" if tracks > 1 else "anull[a]")
+    subprocess.run([ffmpeg, "-v", "error", "-y", "-i", str(sound), "-filter_complex",
+                    joined, "-map", "[a]", "-c:a", "libvorbis", "-q:a", "6", str(ogg)],
+                   stdin=subprocess.DEVNULL, check=True, timeout=900,
+                   creationflags=hidden)
+    _run(onyx, ["mogg", str(ogg), "--to", str(sound.with_suffix(".mogg"))])
+    ogg.unlink()
+    sound.unlink()
+
+
+def to_clone_hero(song, onyx, work_dir, ffmpeg=None):
     """Turn one song into a Clone Hero folder below ``work_dir``."""
     import yaml
     import zipfile
@@ -184,8 +329,11 @@ def to_clone_hero(song, onyx, work_dir):
     room = Path(tempfile.mkdtemp(prefix="rb-", dir=work_dir))
     project = room / "project"
     # A single-song file takes no index.
-    pick = ["--index", str(song.index)] if len(read_songs(song.path)) > 1 else []
-    _run(onyx, ["import", song.path, *pick, "--to", str(project)])
+    pick = ["--index", str(song.index)] if song.count > 1 else []
+    source = song.path
+    if os.path.basename(source).lower() == "songs.dta":
+        source = str(_song_folder(song, onyx, room, ffmpeg))
+    _run(onyx, ["import", source, *pick, "--to", str(project)])
     recipe = project / "song.yml"
     data = yaml.safe_load(recipe.read_text(encoding="utf-8"))
     made = str((data.get("metadata") or {}).get("title") or "").strip()
@@ -204,5 +352,6 @@ def to_clone_hero(song, onyx, work_dir):
     if not (folder / "notes.mid").is_file():
         raise RuntimeError("Onyx made no chart from it.")
     shutil.rmtree(project, ignore_errors=True)
+    shutil.rmtree(room / "unpacked", ignore_errors=True)
     packed.unlink()
     return str(folder)

@@ -7,7 +7,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, scrolledtext
 import backend
 
-VERSION = "v0.3.11"
+VERSION = "v0.3.12"
 
 selected_rs_paths = []
 browse_display_text = ""
@@ -245,7 +245,7 @@ rs_buttons.pack(pady=2)
 tk.Button(rs_buttons, text="Browse PSARC File(s)", bg="#333333", fg="#ffffff", command=browse_rs_files).pack(side=tk.LEFT, padx=3)
 tk.Button(rs_buttons, text="Browse Rocksmith Folder", bg="#333333", fg="#ffffff", command=browse_rs_folder).pack(side=tk.LEFT, padx=3)
 
-tk.Label(root, text="Clone Hero or Rock Band 3 Song Folder or Library Folder:", bg=BG_COLOR, fg=LABEL_FG).pack(anchor="w", padx=20, pady=(5, 0))
+tk.Label(root, text="Clone Hero, Rock Band or Guitar Hero Folder:", bg=BG_COLOR, fg=LABEL_FG).pack(anchor="w", padx=20, pady=(5, 0))
 ch_entry = tk.Entry(root, width=70, bg="#222222", fg="#ffffff", insertbackground="white")
 ch_entry.pack(padx=20)
 setup_dropzone(ch_entry)

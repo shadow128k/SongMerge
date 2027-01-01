@@ -132,8 +132,10 @@ def _find_ch_song_folders(root):
 
 
 def _find_rock_band_songs(root, log_callback, failures):
-    """Rock Band songs below a folder; matched by name, converted only if used."""
+    """Rock Band and Guitar Hero songs below a folder; matched by name, converted
+    only if used."""
     import rockband
+    from concurrent.futures import ThreadPoolExecutor
     files = []
     for directory, subdirs, names in os.walk(root):
         if {name.lower() for name in names} & {"notes.mid", "notes.chart"}:
@@ -143,20 +145,28 @@ def _find_rock_band_songs(root, log_callback, failures):
                   if rockband.is_song_file(path)]
     if not files:
         return []
-    if not rockband.find_onyx(_app_directory()):
+    onyx = rockband.find_onyx(_app_directory())
+    if not onyx:
         reason = ("Left out because Onyx was not found. Put its folder, named onyx, in "
                   "Documents\\SongMerge.")
-        failures.append({"label": f"{len(files)} Rock Band file(s)", "reason": reason})
-        log_callback(f"{len(files)} Rock Band file(s): {reason}")
+        failures.append({"label": f"{len(files)} Rock Band or Guitar Hero file(s)", "reason": reason})
+        log_callback(f"{len(files)} Rock Band or Guitar Hero file(s): {reason}")
         return []
     songs = []
-    for path in files:
+
+    def read(path):
         try:
-            songs += [song for song in rockband.read_songs(path) if song.title]
+            return [song for song in rockband.read_songs(path, onyx) if song.title], None
         except Exception as exc:
-            failures.append({"label": path, "reason": f"Unreadable Rock Band file: {exc}"})
-            log_callback(f"Skipped unreadable Rock Band file {path}: {exc}")
-    log_callback(f"Found {len(songs)} Rock Band song(s).")
+            return [], exc
+
+    with ThreadPoolExecutor(3) as pool:     # Onyx takes about a second for each
+        for path, (found, problem) in zip(files, pool.map(read, files)):
+            songs += found
+            if problem:
+                failures.append({"label": path, "reason": f"Unreadable song file: {problem}"})
+                log_callback(f"Skipped unreadable song file {path}: {problem}")
+    log_callback(f"Found {len(songs)} Rock Band or Guitar Hero song(s).")
     return songs
 
 
@@ -167,19 +177,20 @@ def _ready_versions(job, work_dir, log_callback):
     for version in job.get("versions") or [job["ch_dir"]]:
         folder = version
         if isinstance(version, rockband.RockBandSong):
-            log_callback(f"Converting Rock Band song with Onyx: {version}")
+            log_callback(f"Converting game song with Onyx: {version}")
             try:
                 folder = rockband.to_clone_hero(
-                    version, rockband.find_onyx(_app_directory()), work_dir)
+                    version, rockband.find_onyx(_app_directory()), work_dir,
+                    _prepare_ffmpeg())
             except Exception as exc:
                 problem = exc
-                log_callback(f"Skipped Rock Band song {version}: {exc}")
+                log_callback(f"Skipped game song {version}: {exc}")
                 continue
             log_callback(f"Converted to: {folder}")
         folders.append(folder)
         origins[folder] = str(version)
     if not folders:
-        raise RuntimeError(f"The Rock Band song could not be used: {problem}")
+        raise RuntimeError(f"The Rock Band or Guitar Hero song could not be used: {problem}")
     return folders, origins
 
 
@@ -676,7 +687,7 @@ def run_conversion(config, progress_callback, log_callback, on_complete):
                     job_dir = os.path.join(work_dir, str(index))
                     os.makedirs(job_dir, exist_ok=True)
                     if not all(isinstance(v, str) for v in job.get("versions", ())):
-                        step(0.02, "converting Rock Band song")
+                        step(0.02, "converting game song")
                     versions, origins = _ready_versions(job, job_dir, log_callback)
                     ch_dir = versions[0]
                     written = convert(
