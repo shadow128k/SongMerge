@@ -229,7 +229,7 @@ def browse_folder_into(entry):
 
 root = tk.Tk()
 root.title(f"SongMerge {VERSION}")
-root.geometry("520x903")
+root.geometry("520x920")
 root.resizable(False, False)
 root.configure(bg="#121212")
 
@@ -289,24 +289,28 @@ include_vocals_var = tk.BooleanVar(value=True)
 include_vocals_chk = tk.Checkbutton(root, text="Include Vocal Notation When Available", variable=include_vocals_var, bg=BG_COLOR, fg=LABEL_FG, selectcolor="#222222", activebackground=BG_COLOR, activeforeground=LABEL_FG)
 include_vocals_chk.pack(anchor="w", padx=20, pady=(2, 0))
 
-advanced_hihats_var = tk.BooleanVar(value=True)
-advanced_hihats_chk = tk.Checkbutton(root, text="Advanced Hi-Hats (open and closed)", variable=advanced_hihats_var, bg=BG_COLOR, fg=LABEL_FG, selectcolor="#222222", activebackground=BG_COLOR, activeforeground=LABEL_FG)
-advanced_hihats_chk.pack(anchor="w", padx=20, pady=(2, 0))
-
-crash_correction_var = tk.BooleanVar(value=False)
-crash_correction_chk = tk.Checkbutton(root, text="Crash Correction", variable=crash_correction_var, bg=BG_COLOR, fg=LABEL_FG, selectcolor="#222222", activebackground=BG_COLOR, activeforeground=LABEL_FG)
-crash_correction_chk.pack(anchor="w", padx=20, pady=(2, 0))
-
-flams_var = tk.BooleanVar(value=False)
-flams_chk = tk.Checkbutton(root, text="Flams", variable=flams_var, bg=BG_COLOR, fg=LABEL_FG, selectcolor="#222222", activebackground=BG_COLOR, activeforeground=LABEL_FG)
-flams_chk.pack(anchor="w", padx=20, pady=(2, 0))
-
 overwrite_var = tk.BooleanVar(value=False)
 overwrite_chk = tk.Checkbutton(root, text="Overwrite Existing Output Files", variable=overwrite_var, bg=BG_COLOR, fg=LABEL_FG, selectcolor="#222222", activebackground=BG_COLOR, activeforeground=LABEL_FG)
 overwrite_chk.pack(anchor="w", padx=20, pady=(2, 0))
 archive_var = tk.BooleanVar(value=False)
 archive_chk = tk.Checkbutton(root, text="Archive Earlier Output Before Each Run", variable=archive_var, bg=BG_COLOR, fg=LABEL_FG, selectcolor="#222222", activebackground=BG_COLOR, activeforeground=LABEL_FG)
 archive_chk.pack(anchor="w", padx=20, pady=(2, 0))
+
+# Extras from the animated drummer, still being tried out.
+pro_drums_frame = tk.LabelFrame(root, text="Pro Drums (BETA)", bg=BG_COLOR, fg="#ffcc66", bd=1, relief="solid", padx=8, pady=2)
+
+advanced_hihats_var = tk.BooleanVar(value=True)
+advanced_hihats_chk = tk.Checkbutton(pro_drums_frame, text="Advanced Hi-Hats (open and closed)", variable=advanced_hihats_var, bg=BG_COLOR, fg=LABEL_FG, selectcolor="#222222", activebackground=BG_COLOR, activeforeground=LABEL_FG)
+advanced_hihats_chk.pack(anchor="w")
+
+crash_correction_var = tk.BooleanVar(value=False)
+crash_correction_chk = tk.Checkbutton(pro_drums_frame, text="Crash Correction", variable=crash_correction_var, bg=BG_COLOR, fg=LABEL_FG, selectcolor="#222222", activebackground=BG_COLOR, activeforeground=LABEL_FG)
+crash_correction_chk.pack(anchor="w")
+
+flams_var = tk.BooleanVar(value=False)
+flams_chk = tk.Checkbutton(pro_drums_frame, text="Flams", variable=flams_var, bg=BG_COLOR, fg=LABEL_FG, selectcolor="#222222", activebackground=BG_COLOR, activeforeground=LABEL_FG)
+flams_chk.pack(anchor="w")
+pro_drums_frame.pack(fill="x", padx=20, pady=(8, 0))
 
 fret_canvas = tk.Canvas(root, width=400, height=25, bg="#1a1a1a", highlightthickness=1, highlightbackground="#444444")
 fret_canvas.pack(pady=10)
