@@ -37,8 +37,8 @@ songs.
 
 ## FeedPak
 
-SongMerge writes the FeedPak format, described at
-[got-feedback/feedpak-spec](https://github.com/got-feedback/feedpak-spec).
+SongMerge writes the FeedPak format made by
+[got-feedBack](https://github.com/got-feedBack).
 
 ## Python packages
 
