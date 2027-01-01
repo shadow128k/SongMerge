@@ -2,7 +2,7 @@
 import re
 import struct
 from .timemap import TimeMap
-from .parts import DIFFS, OPEN, guitar_events, key_events
+from .parts import DIFFS, OPEN, guitar_events, key_events, undo_disco_flip
 
 _BASE = {3: 96, 2: 84, 1: 72, 0: 60}
 _TOM_MARK = {110: "yellow", 111: "blue", 112: "green"}
@@ -82,6 +82,8 @@ def _drum_track(evs, five_hint):
     toms = {c: _in(spans, n) for n, c in _TOM_MARK.items()}
     names = ["kick", "red", "yellow", "blue", "orange", "green"] if five else \
         ["kick", "red", "yellow", "blue", "green"]
+    texts = [(t, _text(raw)) for t, kind, typ, raw, *_c in evs if kind == "meta" and typ in (1, 5)]
+    snares = {t for t, kind, a, _, *_c in evs if kind == "on" and 26 <= a <= 29}
     by_diff = {}
     for d, base in _BASE.items():
         hits = []
@@ -96,6 +98,8 @@ def _drum_track(evs, five_hint):
                 hits.append(dict(tick=t, lane=lane, cymbal=cym, double_kick=False))
         if hits:
             by_diff[d] = sorted(hits, key=lambda h: h["tick"])
+            if not five:
+                undo_disco_flip(by_diff[d], d, texts, snares)
     return by_diff, five
 
 

@@ -1,7 +1,7 @@
 """Read a Clone Hero .chart file."""
 import re
 from .timemap import TimeMap
-from .parts import DIFFS, OPEN, guitar_events
+from .parts import DIFFS, OPEN, guitar_events, undo_disco_flip
 
 _LINE = re.compile(r"^(\d+)\s*=\s*(\w+)\s*(.*)$")
 _LANES = {0: "kick", 1: "red", 2: "yellow", 3: "blue", 4: "orange", 5: "green"}
@@ -81,6 +81,11 @@ def parse(path):
     five = any(c == 5 for raw in drum_raw.values() for _, c, _ in raw) or \
         meta.get("Drums", "").lower() == "five"
     drums_by_diff = {d: _drum_hits(raw, five) for d, raw in drum_raw.items() if raw}
+    if not five:
+        for name, d in DIFFS.items():
+            texts = [(int(m[1]), m[3]) for m in map(_LINE.match, sec.get(f"{name}Drums", []))
+                     if m and m[2] == "E"]
+            undo_disco_flip(drums_by_diff.get(d, []), d, texts)
     for hits in drums_by_diff.values():
         for h in hits:
             h["time"] = tm.seconds(h["tick"])
