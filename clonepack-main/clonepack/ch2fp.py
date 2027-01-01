@@ -368,7 +368,8 @@ def _apply_delay(data, d):
 
 
 def convert(folder, out_path, ffmpeg=None, log=print, include_five_fret=False,
-            include_five_lane_keys=False, open_hats=True, fix_crashes=False):
+            include_five_lane_keys=False, open_hats=True, fix_crashes=False,
+            flams=False):
     """Convert a Clone Hero song folder to a FeedPak file at out_path."""
     ffmpeg = _ffmpeg(ffmpeg)
     mid_path = _find(folder, "notes.mid")
@@ -449,7 +450,7 @@ def convert(folder, out_path, ffmpeg=None, log=print, include_five_fret=False,
             fmt = data["drum_format"]
             by = {}
             for d, hits in data["drums_by_diff"].items():
-                by[d] = _dedupe(assign_pads(hits, fmt, open_hats, fix_crashes))
+                by[d] = _dedupe(assign_pads(hits, fmt, open_hats, fix_crashes, flams))
             arr = _arrangement("drums", [0] * 6, by, lambda h: _drum_notes(h, False),
                                beats, _drum_anchor)
             add("drums", "Drums", "drums", arr, [0] * 6)
@@ -459,7 +460,7 @@ def convert(folder, out_path, ffmpeg=None, log=print, include_five_fret=False,
             used = [p for p in _ORDER if any(h["pad"] == p for h in top)]
             tab = {"version": 1, "name": "Drums",
                    "kit": [{"id": p, "name": _NAMES[p]} for p in used],
-                   "hits": [{"t": _r(h["time"]), "p": h["pad"]} for h in sorted(
+                   "hits": [{"t": _r(h["time"]), "p": h["pad"], **({"f": True} if h.get("flam") else {})} for h in sorted(
                        top, key=lambda h: (round(h["time"], 3), _ORDER_KICKFIRST.index(h["pad"])))]}
             with open(os.path.join(tmp, "drum_tab_drums.json"), "w", encoding="utf-8") as fh:
                 json.dump(tab, fh, ensure_ascii=False, separators=(",", ":"))

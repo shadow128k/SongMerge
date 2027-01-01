@@ -587,7 +587,8 @@ def _merge_with_clonepack(ch_dir, feedpak_path, output_path, config, log_callbac
     log_callback("Starting Clone Hero merge (clonepack)...")
     converted = None
     drums = {"open_hats": bool(config.get("advanced_hihats", True)),
-             "fix_crashes": bool(config.get("crash_correction", False))}
+             "fix_crashes": bool(config.get("crash_correction", False)),
+             "flams": bool(config.get("flams", False))}
     if len(versions) > 1:
         ch_dir, converted = songmerge_core.best_version(
             versions, feedpak_path, ffmpeg_path, log_callback, progress, drums)

@@ -95,6 +95,12 @@ def _drum_track(evs, five_hint, res):
     times = sorted(struck)
     hat_open = _in(spans, _HAT_OPEN)
     snares = {t for t, kind, a, _, *_c in evs if kind == "on" and 26 <= a <= 29}
+    left, right, tom_hits = (sorted({t for t, kind, a, _, *_c in evs if kind == "on" and a in which})
+                             for which in ((26, 28), (27, 29), range(46, 52)))
+
+    def struck_near(ticks, tick):
+        i = bisect_left(ticks, tick - slack)
+        return i < len(ticks) and ticks[i] <= tick + slack
     by_diff = {}
     for d, base in _BASE.items():
         hits = []
@@ -112,6 +118,9 @@ def _drum_track(evs, five_hint, res):
             if not five:
                 undo_disco_flip(by_diff[d], d, texts, snares)
             for h in by_diff[d]:
+                if h["lane"] == "red" and struck_near(left, h["tick"]) and \
+                        struck_near(right, h["tick"]) and not struck_near(tom_hits, h["tick"]):
+                    h["both_hands"] = True
                 i = bisect_left(times, h["tick"] - slack)
                 near = [t for t in times[i:i + 4] if t <= h["tick"] + slack]
                 if near:

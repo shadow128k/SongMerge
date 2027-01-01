@@ -46,14 +46,20 @@ def pad_for(hit, drum_format):
 _PLAYED_AS = {"hh_closed": {"hihat"}, "ride": {"ride"}, "crash_l": {"crash1", "crash2"}}
 
 
-def assign_pads(hits, drum_format, open_hats=True, fix_crashes=False):
+def assign_pads(hits, drum_format, open_hats=True, fix_crashes=False, flams=False):
     """Add each hit's kit pad. Toy drums have three cymbals, so charts move some
     hits to another colour; the animated drummer ("played", "open") shows what
-    was really struck. Open hi-hats and crashes are followed separately."""
+    was really struck. Open hi-hats, crashes and flams are followed separately."""
     out, by_tick = [dict(h, pad=pad_for(h, drum_format)) for h in hits], {}
     for h in out:
         by_tick.setdefault(h["tick"], []).append(h)
     for group in by_tick.values():
+        snare = next((h for h in group if h["pad"] == "snare" and h.get("both_hands")), None)
+        if flams and snare:     # charted as snare + high tom, one note for each hand
+            snare["flam"] = True
+            for h in [h for h in group if h["pad"] == "tom_hi"]:
+                group.remove(h)
+                h["pad"] = None
         cymbals = [h for h in group if h["pad"] in _PLAYED_AS and h.get("played")]
         if not cymbals:
             continue
@@ -79,7 +85,7 @@ def assign_pads(hits, drum_format, open_hats=True, fix_crashes=False):
         if len({h["pad"] for h in group}) < len(set(before)):   # never lose a hit
             for h, pad in zip(group, before):
                 h["pad"] = pad
-    return out
+    return [h for h in out if h["pad"]]
 
 
 def _note(t, sf, mt=False):

@@ -7,7 +7,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, scrolledtext
 import backend
 
-VERSION = "v0.3.10"
+VERSION = "v0.3.11"
 
 selected_rs_paths = []
 browse_display_text = ""
@@ -94,6 +94,7 @@ def start_conversion():
         "include_vocals": include_vocals_var.get(),
         "advanced_hihats": advanced_hihats_var.get(),
         "crash_correction": crash_correction_var.get(),
+        "flams": flams_var.get(),
         "overwrite": overwrite_var.get(),
         "archive_previous": archive_var.get(),
         "manual_offset_ms": manual_offset_ms,
@@ -228,7 +229,7 @@ def browse_folder_into(entry):
 
 root = tk.Tk()
 root.title(f"SongMerge {VERSION}")
-root.geometry("520x877")
+root.geometry("520x903")
 root.resizable(False, False)
 root.configure(bg="#121212")
 
@@ -295,6 +296,10 @@ advanced_hihats_chk.pack(anchor="w", padx=20, pady=(2, 0))
 crash_correction_var = tk.BooleanVar(value=False)
 crash_correction_chk = tk.Checkbutton(root, text="Crash Correction", variable=crash_correction_var, bg=BG_COLOR, fg=LABEL_FG, selectcolor="#222222", activebackground=BG_COLOR, activeforeground=LABEL_FG)
 crash_correction_chk.pack(anchor="w", padx=20, pady=(2, 0))
+
+flams_var = tk.BooleanVar(value=False)
+flams_chk = tk.Checkbutton(root, text="Flams", variable=flams_var, bg=BG_COLOR, fg=LABEL_FG, selectcolor="#222222", activebackground=BG_COLOR, activeforeground=LABEL_FG)
+flams_chk.pack(anchor="w", padx=20, pady=(2, 0))
 
 overwrite_var = tk.BooleanVar(value=False)
 overwrite_chk = tk.Checkbutton(root, text="Overwrite Existing Output Files", variable=overwrite_var, bg=BG_COLOR, fg=LABEL_FG, selectcolor="#222222", activebackground=BG_COLOR, activeforeground=LABEL_FG)
