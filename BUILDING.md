@@ -12,8 +12,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\fetch_build_tools.ps1
 ```
 
 The onedir output is `dist\SongMerge`. Keep its entire folder together. The
-tool-fetch script checks archive hashes and verifies the FFmpeg version,
-license flags, loudness filter and Vorbis encoder before installing files.
+tool-fetch script checks each download before installing it. To run SongMerge
+without building it, use `python ui.py` after that step.
 
 For a single-file build, run:
 
@@ -26,11 +26,6 @@ For a single-file build, run:
 This produces `dist\single-file\SongMerge-Portable.exe`. The executable
 extracts its bundled Python modules and audio tools when it starts, so first
 launch can take longer than the onedir build.
-
-The pinned FFmpeg package is a shared LGPL build with its license bundle
-included. Public redistribution still requires the exact corresponding source
-and applicable third-party notices, as described by FFmpeg's licensing guide.
-SongMerge no longer contains CH2FeedPak.
 
 ## Installer
 
