@@ -25,9 +25,7 @@ For a single-file build, run:
 
 This produces `dist\single-file\SongMerge-Portable.exe`. The executable
 extracts its bundled Python modules and audio tools when it starts, so first
-launch can take longer than the onedir build. The v0.1.22 portable app was
-launched and completed an isolated normalized conversion smoke check on
-3 Dec 2026 (before v0.2.0).
+launch can take longer than the onedir build.
 
 The pinned FFmpeg package is a shared LGPL build with its license bundle
 included. Public redistribution still requires the exact corresponding source

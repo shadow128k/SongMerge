@@ -80,7 +80,7 @@ notes and tone changes are moved back together. Clone Hero notes are moved the
 same way where theirs is the one that wanders. When no timing is supported the file name
 ends in `- Check timing`. Two recordings that are not the same take are lined up
 measure by measure. Guitar Pro, MIDI and MusicXML files have no recording, so their
-bars are placed on the Clone Hero chart instead. Each output still needs listening and visual review.
+bars are placed on the Clone Hero chart instead.
 
 ## Credits and independence
 

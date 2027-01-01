@@ -74,7 +74,7 @@ These are the files to look for:
 - **Xbox 360:** single files, often with a name ending in `_rb3con` or `_rb2con`.
 - **PlayStation 3:** files ending in `.pkg`.
 - **Wii:** usually a zip holding two folders, ending `_meta` and `_song`. Unzip it and keep the two folders together.
-- **Rock Band 4:** songs already copied off a PlayStation 4 and unpacked. Keep each song's files together: the ones ending `.songdta_ps4`, `.rbmid_ps4`, `.mogg` and `.mogg.dta`. This has not been tried with a real song yet.
+- **Rock Band 4:** songs already copied off a PlayStation 4 and unpacked. Keep each song's files together: the ones ending `.songdta_ps4`, `.rbmid_ps4`, `.mogg` and `.mogg.dta`.
 
 Each song takes from half a minute to a few minutes longer than a Clone Hero one. Your own files are not changed.
 
