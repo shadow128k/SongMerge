@@ -84,6 +84,8 @@ A constant offset can correct a song that is uniformly early or late. If the dru
 
 - **Extract Audio Stems** is checked by default and includes Rocksmith audio in the package.
 - **Normalize Audio Loudness (-16 LUFS, -1 dBTP)** is checked by default. Uncheck it to keep the source loudness.
+- **Advanced Hi-Hats (open and closed)** is checked by default. Rock Band charts include the movements of an animated drummer, which show when the hi-hat is open and when a hi-hat hit was charted on another cymbal's color. SongMerge uses them to write open and closed hi-hats. Uncheck it to go by the chart colors alone.
+- **Crash Correction** is off by default. When checked, the same movements are used to write a crash that was charted as a ride or hi-hat as a crash. It also tells the left crash from the right. SongMerge writes the crash that was really struck; which lane each crash uses is up to the player app. Where both share a lane, the two notes of a double crash sit on top of each other. Charts without an animated drummer are not changed by either option.
 - **Archive Earlier Output Before Each Run** is off by default. When checked, everything in the output folder, including subfolders, is first moved to an Archive folder beside it.
 - **Overwrite Existing Output Files** is off by default. If an output name already exists, the conversion stops for that song. Check this option to replace it.
 

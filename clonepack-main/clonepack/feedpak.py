@@ -13,13 +13,17 @@ _KIT = {
     "hh_closed": ("hh_closed", (1, 18), (4, 8, True)),
     "ride":      ("ride",      (2, 3),  (3, 10, True)),
     "crash_l":   ("crash_l",   (2, 1),  (5, 5, True)),
+    "hh_open":   ("hh_open",   (1, 22), (4, 8, True)),
+    "crash_r":   ("crash_r",   (2, 9),  (5, 7, True)),
 }
 _NAMES = {"kick": "Kick", "snare": "Snare", "tom_hi": "Tom 1 (hi)", "tom_mid": "Tom 2 (mid)",
           "tom_floor": "Tom 4 (floor)", "hh_closed": "Hi-hat (closed)",
-          "crash_l": "Crash (left)", "ride": "Ride"}
-_ORDER = ["kick", "snare", "tom_hi", "tom_mid", "tom_floor", "hh_closed", "crash_l", "ride"]
+          "crash_l": "Crash (left)", "ride": "Ride",
+          "hh_open": "Hi-hat (open)", "crash_r": "Crash (right)"}
+_ORDER = ["kick", "snare", "tom_hi", "tom_mid", "tom_floor", "hh_closed", "hh_open", "crash_l", "crash_r", "ride"]
 # Order of simultaneous hits (kick first, then snare, hats, toms, ride, crash).
-_ORDER_KICKFIRST = ["kick", "snare", "hh_closed", "tom_hi", "tom_mid", "ride", "tom_floor", "crash_l"]
+_ORDER_KICKFIRST = ["kick", "snare", "hh_closed", "hh_open", "tom_hi", "tom_mid", "ride",
+                    "tom_floor", "crash_l", "crash_r"]
 
 _PRO = {("red", False): "snare", ("red", True): "snare",
         ("yellow", True): "hh_closed", ("yellow", False): "tom_hi",
@@ -37,6 +41,45 @@ def pad_for(hit, drum_format):
     if drum_format == "five":
         return _FIVE[hit["lane"]]
     return _PRO[(hit["lane"], hit["cymbal"])]
+
+
+_PLAYED_AS = {"hh_closed": {"hihat"}, "ride": {"ride"}, "crash_l": {"crash1", "crash2"}}
+
+
+def assign_pads(hits, drum_format, open_hats=True, fix_crashes=False):
+    """Add each hit's kit pad. Toy drums have three cymbals, so charts move some
+    hits to another colour; the animated drummer ("played", "open") shows what
+    was really struck. Open hi-hats and crashes are followed separately."""
+    out, by_tick = [dict(h, pad=pad_for(h, drum_format)) for h in hits], {}
+    for h in out:
+        by_tick.setdefault(h["tick"], []).append(h)
+    for group in by_tick.values():
+        cymbals = [h for h in group if h["pad"] in _PLAYED_AS and h.get("played")]
+        if not cymbals:
+            continue
+        before = [h["pad"] for h in group]
+        played = set().union(*(h["played"] for h in cymbals))
+        crashes = played & {"crash1", "crash2"}
+        away = [h for h in cymbals if not h["played"] & _PLAYED_AS[h["pad"]]]
+        if open_hats and "hihat" in played:
+            hat = next((h for h in cymbals if h["pad"] == "hh_closed"), None)
+            if hat is None and len(away) == 1 and not crashes:
+                hat = away[0]
+            if hat is not None:
+                hat["pad"] = "hh_open" if hat.get("open") else "hh_closed"
+        if fix_crashes and crashes:
+            loose = [h for h in away if not h["pad"].startswith("hh_open")]
+            if "ride" in played and "ride" not in before and loose:
+                loose.pop(0)["pad"] = "ride"
+            loose += [h for h in cymbals if h["pad"] == "crash_l"]
+            if len(loose) == 1:
+                loose[0]["pad"] = "crash_r" if crashes == {"crash2"} else "crash_l"
+            elif len(loose) == 2:       # two crashes together: left and right
+                loose[0]["pad"], loose[1]["pad"] = "crash_l", "crash_r"
+        if len({h["pad"] for h in group}) < len(set(before)):   # never lose a hit
+            for h, pad in zip(group, before):
+                h["pad"] = pad
+    return out
 
 
 def _note(t, sf, mt=False):

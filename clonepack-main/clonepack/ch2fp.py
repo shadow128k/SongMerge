@@ -18,7 +18,7 @@ from . import chart as chart_reader
 from . import ini as ini_reader
 from . import mid as mid_reader
 from .notation import vocal_notation
-from .feedpak import _KIT, _NAMES, _ORDER, _ORDER_KICKFIRST, pad_for
+from .feedpak import _KIT, _NAMES, _ORDER, _ORDER_KICKFIRST, assign_pads
 
 FEEDPAK_VERSION = "1.14.0"
 _LANE_SF = {0: (0, 5), 1: (1, 1), 2: (2, 2), 3: (3, 3), 4: (4, 4), 5: (5, 1)}
@@ -368,7 +368,7 @@ def _apply_delay(data, d):
 
 
 def convert(folder, out_path, ffmpeg=None, log=print, include_five_fret=False,
-            include_five_lane_keys=False):
+            include_five_lane_keys=False, open_hats=True, fix_crashes=False):
     """Convert a Clone Hero song folder to a FeedPak file at out_path."""
     ffmpeg = _ffmpeg(ffmpeg)
     mid_path = _find(folder, "notes.mid")
@@ -449,7 +449,7 @@ def convert(folder, out_path, ffmpeg=None, log=print, include_five_fret=False,
             fmt = data["drum_format"]
             by = {}
             for d, hits in data["drums_by_diff"].items():
-                by[d] = _dedupe([dict(h, pad=pad_for(h, fmt)) for h in hits])
+                by[d] = _dedupe(assign_pads(hits, fmt, open_hats, fix_crashes))
             arr = _arrangement("drums", [0] * 6, by, lambda h: _drum_notes(h, False),
                                beats, _drum_anchor)
             add("drums", "Drums", "drums", arr, [0] * 6)

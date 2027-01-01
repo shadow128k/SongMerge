@@ -586,9 +586,11 @@ def _merge_with_clonepack(ch_dir, feedpak_path, output_path, config, log_callbac
 
     log_callback("Starting Clone Hero merge (clonepack)...")
     converted = None
+    drums = {"open_hats": bool(config.get("advanced_hihats", True)),
+             "fix_crashes": bool(config.get("crash_correction", False))}
     if len(versions) > 1:
         ch_dir, converted = songmerge_core.best_version(
-            versions, feedpak_path, ffmpeg_path, log_callback, progress)
+            versions, feedpak_path, ffmpeg_path, log_callback, progress, drums)
     log_callback(f"Clone Hero folder: {ch_dir}")
     log_callback(f"Rocksmith package: {feedpak_path}")
     result = songmerge_core.merge(
@@ -597,6 +599,7 @@ def _merge_with_clonepack(ch_dir, feedpak_path, output_path, config, log_callbac
         nudge_ms=config.get("nudge_ms", 0.0),
         include_vocals=bool(config.get("include_vocals", True)),
         converted=converted,
+        drums=drums,
     )
     log_callback(f"Created merged package: {result}")
     return result

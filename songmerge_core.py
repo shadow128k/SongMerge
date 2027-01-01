@@ -781,13 +781,42 @@ def wandering_beats(rs_beats, ch_beats, notes, curve, clone_hero=False):
     return old, (new - old) * weight, _runs(starts, use, end)
 
 
-def steady_parts(rs_files, cp_files, to_rs, ffmpeg_path, log, to_cp=None):
+def _drums_agree(cp_files, where, shift, curve, note_to_cp, note_to_curve, ffmpeg_path):
+    """Last check on a drum correction: kick and snare against the song's own
+    drum tracks, where no guitar hides them, or the full mix without tracks."""
+    hits = np.array([x["t"] for x in json.loads(cp_files["drum_tab_drums.json"].decode("utf-8"))["hits"]
+                     if x["p"] in ("kick", "snare")], dtype=float)
+    tracks = [n for n in cp_files if n.startswith("stems/drums") and n.endswith(".ogg")]
+    curves = [_full_mix_curve({"stems/full.ogg": cp_files[n]}, ffmpeg_path) for n in tracks]
+    if curves:
+        size = min(len(x) for x in curves)
+        curve = sum(x[:size] / (np.percentile(x, 99) + 1e-9) for x in curves)
+    before = np.array([note_to_curve(t) for t in hits])
+    moved = before + np.interp(before, where, shift, left=0.0, right=0.0)
+    after = moved
+    if curves:
+        before, after = hits, np.array([note_to_cp(t) for t in moved])
+    early, late = [], []
+    for start in np.arange(0.0, float(hits.max(initial=0.0)) + 1, 20.0):
+        here = (hits >= start) & (hits < start + 20.0)
+        if here.any() and np.abs(after - before)[here].max() > 0.003:
+            x, y = _note_lag(curve, before[here]), _note_lag(curve, after[here])
+            if x and y:
+                early.append((abs(x[0]), x[1]))
+                late.append((abs(y[0]), y[1]))
+    if not early:
+        return True
+    (lag0, clear0), (lag1, clear1) = np.mean(early, axis=0), np.mean(late, axis=0)
+    return clear1 >= clear0 and (not curves or lag1 <= lag0 + 10)
+
+
+def steady_parts(rs_files, cp_files, to_rs, ffmpeg_path, log, to_cp=None, from_rs=None):
     """Put wandering stretches of the Rocksmith parts back on the recording:
     measure lines, guitar and bass notes and tone changes move together. Then the
     same for the Clone Hero notes, where the Rocksmith beat map is the better one.
 
     With to_cp the song will play the Clone Hero audio, so its notes are judged
-    against that instead.
+    against that instead. from_rs turns Rocksmith time into Clone Hero time.
 
     Returns (Rocksmith files, Clone Hero note time to Rocksmith time). The audio
     tracks never use the second one: they already line up as recordings."""
@@ -830,6 +859,10 @@ def steady_parts(rs_files, cp_files, to_rs, ffmpeg_path, log, to_cp=None):
     if not found:
         return files, to_rs
     where, shift, runs = found
+    same = lambda t: float(t)
+    if not _drums_agree(cp_files, where, shift, curve if not to_cp else _full_mix_curve(cp_files, ffmpeg_path),
+                        same if to_cp else from_rs, same if to_cp else to_rs, ffmpeg_path):
+        return files, to_rs
     log("steadied : Clone Hero drums and other notes were off the recording at " + say(runs, shift))
 
     def note_to_rs(t):
@@ -841,13 +874,13 @@ def steady_parts(rs_files, cp_files, to_rs, ffmpeg_path, log, to_cp=None):
 
 
 # ---------------------------------------------------------------------- build
-def _convert(ch_dir, ffmpeg_path, five_fret):
+def _convert(ch_dir, ffmpeg_path, five_fret, drums=None):
     from clonepack import ch2fp
     lines = []
     with tempfile.TemporaryDirectory(prefix="songmerge-cp-") as tmp:
         path = os.path.join(tmp, "cp.feedpak")
         ch2fp.convert(ch_dir, path, ffmpeg=ffmpeg_path, log=lines.append,
-                      include_five_fret=five_fret)
+                      include_five_fret=five_fret, **(drums or {}))
         files = _read_zip(path)
     return files, lines
 
@@ -897,7 +930,7 @@ def _judge_version(converted, rs_files, ffmpeg_path):
     pro = any("pro_guitar" in s or "pro_bass" in s for s in lines)
     if confident and how != "measures":
         _, to_rs = steady_parts(rs_files, cp, to_rs, ffmpeg_path, lambda _line: None,
-                                to_cp if pro else None)
+                                to_cp if pro else None, from_rs=to_cp)
     hits = np.array([])
     if "drum_tab_drums.json" in cp:
         hits = np.array(sorted({float(to_rs(x["t"])) for x in
@@ -922,7 +955,7 @@ def _judge_version(converted, rs_files, ffmpeg_path):
     return key, text
 
 
-def best_version(ch_dirs, rs_feedpak_path, ffmpeg_path, log, progress=None):
+def best_version(ch_dirs, rs_feedpak_path, ffmpeg_path, log, progress=None, drums=None):
     """Try every Clone Hero version of a song against the Rocksmith recording.
     Returns (folder, its converted files) of the best one, for merge()."""
     rs_files = _read_zip(rs_feedpak_path)
@@ -932,7 +965,7 @@ def best_version(ch_dirs, rs_feedpak_path, ffmpeg_path, log, progress=None):
         if progress:
             progress(number, len(ch_dirs))
         try:
-            converted = _convert(ch_dir, ffmpeg_path, True)
+            converted = _convert(ch_dir, ffmpeg_path, True, drums)
             key, text = _judge_version(converted, rs_files, ffmpeg_path)
         except Exception as exc:
             log(f"version {number}: {ch_dir}: skipped, could not be read ({exc})")
@@ -947,12 +980,12 @@ def best_version(ch_dirs, rs_feedpak_path, ffmpeg_path, log, progress=None):
 
 
 def merge(ch_dir, rs_feedpak_path, output_path, ffmpeg_path, log,
-          manual_offset_ms=None, nudge_ms=0.0, include_vocals=True, converted=None):
+          manual_offset_ms=None, nudge_ms=0.0, include_vocals=True, converted=None, drums=None):
     """Build the final FeedPak. Returns the path actually written."""
     from clonepack import ch2fp
 
     try:
-        cp1, lines = converted or _convert(ch_dir, ffmpeg_path, True)
+        cp1, lines = converted or _convert(ch_dir, ffmpeg_path, True, drums)
     except ch2fp.NothingToPlay as exc:
         raise RuntimeError(f"Nothing to import from the Clone Hero song: {exc}")
     has_pro = any("pro_guitar" in s or "pro_bass" in s for s in lines)
@@ -964,7 +997,7 @@ def merge(ch_dir, rs_feedpak_path, output_path, ffmpeg_path, log,
     steady_to_rs, steady_cp = to_rs, None
     if confident and how not in ("manual", "measures"):
         rs_files, steady_to_rs = steady_parts(rs_files, cp1, to_rs, ffmpeg_path, log,
-                                              to_cp if has_pro else None)
+                                              to_cp if has_pro else None, from_rs=to_cp)
         if steady_to_rs is not to_rs:
             back = to_cp
             steady_cp = lambda t: float(back(steady_to_rs(t)))
@@ -980,7 +1013,8 @@ def merge(ch_dir, rs_feedpak_path, output_path, ffmpeg_path, log,
         output_path = base + " - Check timing" + ext
 
     if has_pro:
-        files = _clone_hero_base(ch_dir, ffmpeg_path, cp1, rs_files, a, b, to_cp, log, c, steady_cp)
+        files = _clone_hero_base(ch_dir, ffmpeg_path, cp1, rs_files, a, b, to_cp, log, c, steady_cp,
+                                 drums)
         log("result   : Clone Hero base (pro parts found); Rocksmith parts added where missing")
     else:
         files = _rocksmith_base(cp1, rs_files, a, b, notes_to_rs, log, include_vocals, c)
@@ -1212,8 +1246,9 @@ def _rocksmith_base(cp, rs, a, b, to_rs, log, include_vocals=True, c=0.0):
     return files
 
 
-def _clone_hero_base(ch_dir, ffmpeg_path, cp_with_five, rs, a, b, to_cp, log, c=0.0, steady_cp=None):
-    base, _ = _convert(ch_dir, ffmpeg_path, False)
+def _clone_hero_base(ch_dir, ffmpeg_path, cp_with_five, rs, a, b, to_cp, log, c=0.0, steady_cp=None,
+                     drums=None):
+    base, _ = _convert(ch_dir, ffmpeg_path, False, drums)
     base = dict(base)
     manifest = _manifest(base)
     if steady_cp:       # its own beats and notes, but never its audio

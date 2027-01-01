@@ -1,11 +1,16 @@
 """Read a Clone Hero / Rock Band style MIDI file."""
 import re
 import struct
+from bisect import bisect_left
 from .timemap import TimeMap
 from .parts import DIFFS, OPEN, guitar_events, key_events, undo_disco_flip
 
 _BASE = {3: 96, 2: 84, 1: 72, 0: 60}
 _TOM_MARK = {110: "yellow", 111: "blue", 112: "green"}
+# The animated drummer: what is really struck, whatever colour it is charted on.
+_STRUCK = {30: "hihat", 31: "hihat", 42: "ride", 43: "ride",
+           **{n: "crash1" for n in (34, 35, 36, 37)}, **{n: "crash2" for n in (38, 39, 44, 45)}}
+_HAT_OPEN = 25
 _KEY_TRACK = {"PART REAL_KEYS_X": 3, "PART REAL_KEYS_H": 2,
               "PART REAL_KEYS_M": 1, "PART REAL_KEYS_E": 0}
 
@@ -76,13 +81,19 @@ def _text(raw):
     return raw.decode("utf-8", errors="replace").strip()
 
 
-def _drum_track(evs, five_hint):
+def _drum_track(evs, five_hint, res):
     spans = _spans(evs)
     five = five_hint or any(k == "on" and a in (101, 89, 77, 65) for _, k, a, _, *_c in evs)
     toms = {c: _in(spans, n) for n, c in _TOM_MARK.items()}
     names = ["kick", "red", "yellow", "blue", "orange", "green"] if five else \
         ["kick", "red", "yellow", "blue", "green"]
     texts = [(t, _text(raw)) for t, kind, typ, raw, *_c in evs if kind == "meta" and typ in (1, 5)]
+    struck, slack = {}, max(1, res // 32)
+    for t, kind, a, _, *_c in evs:
+        if kind == "on" and a in _STRUCK:
+            struck.setdefault(t, set()).add(_STRUCK[a])
+    times = sorted(struck)
+    hat_open = _in(spans, _HAT_OPEN)
     snares = {t for t, kind, a, _, *_c in evs if kind == "on" and 26 <= a <= 29}
     by_diff = {}
     for d, base in _BASE.items():
@@ -100,6 +111,12 @@ def _drum_track(evs, five_hint):
             by_diff[d] = sorted(hits, key=lambda h: h["tick"])
             if not five:
                 undo_disco_flip(by_diff[d], d, texts, snares)
+            for h in by_diff[d]:
+                i = bisect_left(times, h["tick"] - slack)
+                near = [t for t in times[i:i + 4] if t <= h["tick"] + slack]
+                if near:
+                    h["played"] = set().union(*(struck[t] for t in near))
+                    h["open"] = any(hat_open(t) for t in near if "hihat" in struck[t])
     return by_diff, five
 
 
@@ -194,7 +211,7 @@ def parse(path, five_lane=False):
 
     drums_by_diff, five = {}, False
     if "PART DRUMS" in named:
-        drums_by_diff, five = _drum_track(named["PART DRUMS"], five_lane)
+        drums_by_diff, five = _drum_track(named["PART DRUMS"], five_lane, div)
     for hits in drums_by_diff.values():
         for h in hits:
             h["time"] = tm.seconds(h["tick"])

@@ -7,7 +7,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, scrolledtext
 import backend
 
-VERSION = "v0.3.9"
+VERSION = "v0.3.10"
 
 selected_rs_paths = []
 browse_display_text = ""
@@ -92,6 +92,8 @@ def start_conversion():
         "stems": stems_var.get(),
         "normalize_audio": normalize_audio_var.get(),
         "include_vocals": include_vocals_var.get(),
+        "advanced_hihats": advanced_hihats_var.get(),
+        "crash_correction": crash_correction_var.get(),
         "overwrite": overwrite_var.get(),
         "archive_previous": archive_var.get(),
         "manual_offset_ms": manual_offset_ms,
@@ -226,7 +228,7 @@ def browse_folder_into(entry):
 
 root = tk.Tk()
 root.title(f"SongMerge {VERSION}")
-root.geometry("520x825")
+root.geometry("520x877")
 root.resizable(False, False)
 root.configure(bg="#121212")
 
@@ -285,6 +287,14 @@ normalize_audio_chk.pack(anchor="w", padx=20, pady=(2, 0))
 include_vocals_var = tk.BooleanVar(value=True)
 include_vocals_chk = tk.Checkbutton(root, text="Include Vocal Notation When Available", variable=include_vocals_var, bg=BG_COLOR, fg=LABEL_FG, selectcolor="#222222", activebackground=BG_COLOR, activeforeground=LABEL_FG)
 include_vocals_chk.pack(anchor="w", padx=20, pady=(2, 0))
+
+advanced_hihats_var = tk.BooleanVar(value=True)
+advanced_hihats_chk = tk.Checkbutton(root, text="Advanced Hi-Hats (open and closed)", variable=advanced_hihats_var, bg=BG_COLOR, fg=LABEL_FG, selectcolor="#222222", activebackground=BG_COLOR, activeforeground=LABEL_FG)
+advanced_hihats_chk.pack(anchor="w", padx=20, pady=(2, 0))
+
+crash_correction_var = tk.BooleanVar(value=False)
+crash_correction_chk = tk.Checkbutton(root, text="Crash Correction", variable=crash_correction_var, bg=BG_COLOR, fg=LABEL_FG, selectcolor="#222222", activebackground=BG_COLOR, activeforeground=LABEL_FG)
+crash_correction_chk.pack(anchor="w", padx=20, pady=(2, 0))
 
 overwrite_var = tk.BooleanVar(value=False)
 overwrite_chk = tk.Checkbutton(root, text="Overwrite Existing Output Files", variable=overwrite_var, bg=BG_COLOR, fg=LABEL_FG, selectcolor="#222222", activebackground=BG_COLOR, activeforeground=LABEL_FG)
