@@ -14,7 +14,7 @@ import numpy as np
 
 import backend
 
-VERSION = "v0.4.3"
+VERSION = "v0.5.0"
 
 BG, PANEL, FIELD, RAISED, HOVER = "#15181E", "#1D2129", "#12151A", "#2C323D", "#3A4250"
 TEXT, SOFT, FAINT, EDGE = "#ECEFF4", "#C3CAD6", "#9AA3B2", "#5B6576"
@@ -23,6 +23,7 @@ LANES = ("#E5484D", "#F2C94C", "#4C8DF6", "#3FB96B")
 STRINGS = ("#E5484D", "#F2C94C", "#4C8DF6", "#F08A3C", "#3FB96B", "#A97BE8")
 
 selected_rs_paths = []
+left_out_songs = []             # (song, why) for songs never started in this run
 browse_display_text = ""
 
 
@@ -313,6 +314,18 @@ def add_finished(name, outcome, reason=""):
     finished_list.config(state=tk.DISABLED)
 
 
+def list_skipped():
+    """The songs that were never started, and why, under the finished ones."""
+    if not left_out_songs:
+        return
+    finished_list.config(state=tk.NORMAL)
+    for name, reason in left_out_songs:
+        finished_list.insert(tk.END, short(name, 70), "song", "\tSkipped\n", FAINT)
+        finished_list.insert(tk.END, reason.strip().splitlines()[0] + "\n", "why")
+    finished_list.tag_configure(FAINT, foreground=FAINT)
+    finished_list.config(state=tk.DISABLED)
+
+
 def count_words():
     total, done = progress.total, progress.done
     if not total:
@@ -346,7 +359,7 @@ def start_conversion():
         return
     missing = [path for path in rs_paths if not os.path.exists(path)]
     if missing:
-        messagebox.showerror("SongMerge", "This Rocksmith song or folder was not found:\n" + "\n".join(missing))
+        messagebox.showerror("SongMerge", "This song or folder was not found:\n" + "\n".join(missing))
         return
     if ch_path and not os.path.exists(ch_path):
         messagebox.showerror("SongMerge", "This Clone Hero, Rock Band or Guitar Hero song or folder "
@@ -369,6 +382,11 @@ def start_conversion():
         messagebox.showerror("SongMerge", str(exc))
         return
 
+    alone = [] if ch_path else [backend.needs_other_side(path) for path in rs_paths if os.path.isfile(path)]
+    if alone and len(alone) == len(rs_paths) and all(alone):
+        messagebox.showerror("SongMerge", alone[0])
+        return
+
     if not (rs_paths and ch_path) and not agree_to_one_side(rs_paths or [ch_path], bool(rs_paths)):
         return
 
@@ -386,12 +404,14 @@ def start_conversion():
         "nudge_ms": nudge_ms,
         "match_resolver": resolve_match_dialog,
         "song_done": lambda *about: root.after(0, song_finished, *about),
+        "left_out": left_out_songs.extend,
         "stop": stop_wanted,
     }
 
     global progress, running
     progress, running = Progress(), True
     stop_wanted.clear()
+    left_out_songs.clear()
     for box in (finished_list, log_box):
         box.config(state=tk.NORMAL)
         box.delete("1.0", tk.END)
@@ -399,7 +419,7 @@ def start_conversion():
     song_label.config(text="Finding matching songs", fg=TEXT)
     place_label.config(text="Getting ready")
     time_note.config(text="")
-    step_label.config(text="")
+    step_label.config(text="", fg=SOFT)
     count_label.config(text="")
     stop_button.pack_forget()
     back_button.pack_forget()
@@ -475,12 +495,14 @@ def all_finished(success, message):
     place_label.config(text="Stopped" if stopped else "Finished")
     time_label.config(text="")
     time_note.config(text="")
-    missed = re.search(r"(\d+) not made", message)
-    missed = int(missed[1]) - listed.count("\tNot made\n") if missed else 0
-    notes = [f"{skipped} already made, so skipped."] if skipped else []
-    if missed > 0:
-        notes.append(f"{missed} had no match or could not be used. Click Show details to see which.")
-    step_label.config(text=" ".join(notes))
+    unmatched = sum("matching" in reason for _name, reason in left_out_songs)
+    unusable = len(left_out_songs) - unmatched
+    why = [f"{count} {words_for}" for count, words_for in (
+        (skipped, "already made"), (unmatched, "with no match"), (unusable, "could not be used")) if count]
+    total = skipped + len(left_out_songs)
+    step_label.config(text=f"{total} song{'' if total == 1 else 's'} skipped: " + ", ".join(why)
+                      + ". Listed below." if why else "", fg=ACCENT if why else SOFT)
+    list_skipped()
     stop_button.pack_forget()
     back_button.pack(side="right")
     back_button.focus_set()
@@ -548,8 +570,12 @@ def resolve_match_dialog(kind, metadata, candidates):
 def browse_rs_files():
     global selected_rs_paths, browse_display_text
     paths = filedialog.askopenfilenames(
-        title="Choose Rocksmith songs",
-        filetypes=[("Rocksmith songs", "*.psarc"), ("All files", "*.*")],
+        title="Choose Rocksmith, Guitar Pro, MIDI or sheet music files",
+        filetypes=[("Songs", "*.psarc *.gp *.gp3 *.gp4 *.gp5 *.gpx *.mid *.midi *.musicxml *.mxl *.xml "
+                             "*.feedpak *.sloppak"),
+                   ("Rocksmith", "*.psarc"), ("Guitar Pro", "*.gp *.gp3 *.gp4 *.gp5 *.gpx"),
+                   ("MIDI", "*.mid *.midi"), ("Sheet music", "*.musicxml *.mxl *.xml"),
+                   ("feedBack songs", "*.feedpak *.sloppak"), ("All files", "*.*")],
     )
     if not paths:
         return
@@ -557,14 +583,14 @@ def browse_rs_files():
     if len(paths) == 1:
         browse_display_text = paths[0]
     else:
-        browse_display_text = f"{len(paths)} Rocksmith songs chosen"
+        browse_display_text = f"{len(paths)} songs chosen"
     rs_entry.delete(0, tk.END)
     rs_entry.insert(0, browse_display_text)
 
 
 def browse_rs_folder():
     global selected_rs_paths, browse_display_text
-    path = filedialog.askdirectory(title="Choose your Rocksmith folder")
+    path = filedialog.askdirectory(title="Choose the folder with your Rocksmith, Guitar Pro or MIDI songs")
     if not path:
         return
     selected_rs_paths = [path]
@@ -746,7 +772,7 @@ def source(panel, title, buttons):
     return art, entry
 
 
-strings, rs_entry = source(rs_panel, "Rocksmith songs",
+strings, rs_entry = source(rs_panel, "Rocksmith, Guitar Pro or MIDI",
                            [("Choose songs", lambda: browse_rs_files()),
                             ("Choose folder", lambda: browse_rs_folder())])
 for number, colour in enumerate(STRINGS):

@@ -1,15 +1,15 @@
 # SongMerge user manual
 
-SongMerge combines a Rocksmith song with the same song from Clone Hero, Rock Band or Guitar Hero. You get one song for feedBack with the playable parts from both.
+SongMerge combines a Rocksmith song, Guitar Pro tab or MIDI file with the same song from Clone Hero, Rock Band or Guitar Hero. You get one song for feedBack with the playable parts from both.
 
 ## Before you start
 
-- You need the Rocksmith song (a file ending in `.psarc`) and the same song for Clone Hero, Rock Band or Guitar Hero.
+- You need the Rocksmith song (a file ending in `.psarc`), or one of the other files listed under "Guitar Pro, MIDI and other files", and the same song for Clone Hero, Rock Band or Guitar Hero.
 - Keep everything in the `SongMerge` folder together if you move or share it.
 
 ## Merge one song
 
-1. Under **Rocksmith songs**, click **Choose songs** and pick one song file.
+1. Under **Rocksmith, Guitar Pro or MIDI**, click **Choose songs** and pick one song file.
 2. Under **Clone Hero, Rock Band or Guitar Hero**, click **Choose song** and pick the matching song. For Clone Hero, that is the `notes.mid` or `notes.chart` file in the song's folder.
 3. **Save finished songs to** shows where the song will go. Click **Change** to use another folder.
 4. Click **Merge songs**.
@@ -29,11 +29,24 @@ If a file name ends in `- Check timing`, SongMerge was not sure the two songs li
 
 ## Merge many songs
 
-1. Choose your Rocksmith folder.
+1. Choose the folder with your Rocksmith songs, tabs or MIDI files.
 2. Choose your Clone Hero folder.
 3. Check where the songs will be saved, then click **Merge songs**.
 
-SongMerge matches songs by artist and title. If one song cannot be made, it carries on with the rest. **Show details** lists the songs that were not made and why.
+SongMerge matches songs by artist and title. If one song cannot be made, it carries on with the rest. At the end, it tells you how many songs were skipped and lists each one with the reason.
+
+## Guitar Pro, MIDI and other files
+
+These go on the same side as Rocksmith songs.
+
+- **Guitar Pro** (`.gp3`, `.gp4`, `.gp5`, `.gpx`, `.gp`): every guitar, bass and keys part, with its strings, frets, tuning, bends and slides.
+- **MIDI** (`.mid`): every guitar, bass and keys part. MIDI does not say where to play a note, so SongMerge works out the strings and frets. They may not be how the song is really played.
+- **Sheet music** (`.musicxml`, `.mxl`): the same as MIDI, unless the sheet music includes guitar tab.
+- **feedBack songs** (`.feedpak`): adds the other song's drums and other parts to a song you already have.
+
+Guitar Pro, MIDI and sheet music files have no recording, so they always need a song from the other side. You hear the Clone Hero recording, and SongMerge fits the bars of the tab to it. If a file does not give the artist and title, name it `Artist - Title`.
+
+A tab can be for a different version of the song, or leave parts out. If the bars do not fit well, the file name ends in `- Check timing`.
 
 ## Make a song from one side
 
@@ -82,7 +95,7 @@ Click **Adjust timing by hand** to show these two boxes.
 - **Move drums (ms)** replaces the automatic timing with your own number. Leave it empty for automatic.
 - **Fine nudge (ms)** is added on top.
 
-Higher numbers make the Clone Hero notes later compared with the Rocksmith ones, and numbers below zero make them earlier. The numbers apply to every song you merge in one go, but not to songs made from one side.
+Higher numbers make the Clone Hero notes later compared with the Rocksmith ones, and numbers below zero make them earlier. The numbers apply to every song you merge in one go, but not to songs made from one side. **Move drums** is not used for Guitar Pro, MIDI or sheet music files.
 
 These only help when the timing is out by the same amount all the way through.
 
@@ -125,7 +138,7 @@ If one is a re-recording, SongMerge can line the songs up measure by measure. Th
 - **A Rock Band file is incomplete:** the download was cut off. Download it again.
 - **No matching song was found:** check that the Clone Hero folder has a chart, and that the artist and title in `song.ini` match the Rocksmith song.
 - **SongMerge asks you to choose a Rocksmith song:** several of them match. The percentage is only how close the names are.
-- **A song says "Skipped":** it is already in your save folder. Tick a box under **Duplicate songs** to make it again.
+- **A song says "Skipped":** the reason is under its name. If it is already made, tick a box under **Duplicate songs** to make it again.
 - **The drums are early or late all the way through:** click **Adjust timing by hand** and try a small number in **Fine nudge (ms)**.
 - **The drums drift further off as the song goes on:** the two recordings are probably different versions. Add another Clone Hero version of the song to your Clone Hero folder and merge it again.
 - **Karaoke Highway shows lyrics but no notes to sing:** the song does not have them.

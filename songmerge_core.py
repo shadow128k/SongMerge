@@ -982,7 +982,7 @@ def best_version(ch_dirs, rs_feedpak_path, ffmpeg_path, log, progress=None, drum
 
 def merge(ch_dir, rs_feedpak_path, output_path, ffmpeg_path, log,
           manual_offset_ms=None, nudge_ms=0.0, include_vocals=True, converted=None, drums=None,
-          even=True, title_note=""):
+          even=True, title_note="", source="Rocksmith"):
     """Build the final FeedPak. Returns the path actually written."""
     from clonepack import ch2fp
 
@@ -1016,7 +1016,7 @@ def merge(ch_dir, rs_feedpak_path, output_path, ffmpeg_path, log,
 
     if has_pro:
         files = _clone_hero_base(ch_dir, ffmpeg_path, cp1, rs_files, a, b, to_cp, log, c, steady_cp,
-                                 drums)
+                                 drums, source)
         if not include_vocals:
             manifest = _manifest(files)
             _drop_vocals(files, manifest)
@@ -1031,6 +1031,9 @@ def merge(ch_dir, rs_feedpak_path, output_path, ffmpeg_path, log,
         elif how != "none":     # with no offset at all the tracks could not line up
             _add_separate_tracks(cp1, files, a, b, ffmpeg_path, log, c)
         log("result   : Rocksmith base with Clone Hero parts, tracks and extras")
+    used = {s["file"] for s in _manifest(files).get("stems", [])}
+    for name in [n for n in files if n.startswith("stems/") and n not in used]:
+        del files[name]
     _note_in_title(files, title_note)
     _write_zip(output_path, files)
     return output_path
@@ -1237,8 +1240,11 @@ def _rocksmith_base(cp, rs, a, b, to_rs, log, include_vocals=True, c=0.0):
     timeline = json.loads(rs["song_timeline.json"].decode("utf-8")) \
         if "song_timeline.json" in rs else {}
     grow = 1.0 + b
+    # Only a song that came as a FeedPak has any of these already.
+    theirs = {x.get("id") for x in cp_manifest.get("arrangements", [])} - (
+        set() if include_vocals else {"vocals"})
     arrangements = [x for x in manifest.get("arrangements", [])
-                    if x.get("id") not in ("drums", "drums_score", "keys", "vocals")]
+                    if x.get("id") not in theirs & {"drums", "drums_score", "keys", "vocals"}]
     added = []
     for entry in cp_manifest.get("arrangements", []):
         # "keys" is always the pro part; five-button keys have their own id.
@@ -1369,6 +1375,47 @@ def rocksmith_only(source, output_path, log, title_note=""):
     log("result   : made from the Rocksmith song only")
 
 
+def tidy_feedpak(source, output_path, ffmpeg_path):
+    """A song already made for feedBack, with its files where merge() expects them."""
+    files = _read_zip(source)
+    manifest = _manifest(files)
+    for entry in manifest.get("arrangements") or []:
+        old, new = entry.get("file"), f"arrangements/{entry.get('id')}.json"
+        if old and old != new and old in files and entry.get("id"):
+            files[new] = files.pop(old)
+            entry["file"] = new
+    for key in ("song_timeline", "lyrics", "vocal_pitch"):
+        old = manifest.get(key)
+        if isinstance(old, str) and old in files and old != f"{key}.json":
+            files[f"{key}.json"] = files.pop(old)
+            manifest[key] = f"{key}.json"
+    stems = [s for s in manifest.get("stems") or [] if s.get("file") in files]
+    if not stems:
+        raise RuntimeError("This feedBack song has no recording in it.")
+    full = next((s for s in stems if s.get("id") == "full"), stems[0] if len(stems) == 1 else None)
+    if not full or full["file"] != "stems/full.ogg":
+        with tempfile.TemporaryDirectory(prefix="songmerge-fp-") as tmp:
+            put, parts = [], [full] if full else stems
+            for number, stem in enumerate(parts):
+                path = os.path.join(tmp, f"{number}{os.path.splitext(stem['file'])[1]}")
+                with open(path, "wb") as fh:
+                    fh.write(files[stem["file"]])
+                put += ["-i", path]
+            out = os.path.join(tmp, "full.ogg")
+            mix = ["-filter_complex", f"amix=inputs={len(parts)}:normalize=0:duration=longest"]
+            _run_ffmpeg(ffmpeg_path, put + (mix if len(parts) > 1 else []) + [
+                "-vn", "-c:a", "libvorbis", "-q:a", "5", out])
+            with open(out, "rb") as fh:
+                files["stems/full.ogg"] = fh.read()
+        manifest["stems"] = [{"id": "full", "file": "stems/full.ogg", "default": "on"}] + [
+            s for s in stems if s is not full]
+    manifest.pop("x_rocksmith_only", None)
+    manifest.pop("x_no_rocksmith", None)
+    files["manifest.yaml"] = _dump_manifest(manifest)
+    _write_zip(output_path, files)
+    return output_path
+
+
 def made_from(path):
     """Which single side a finished song was made from, or "both"."""
     try:
@@ -1381,7 +1428,7 @@ def made_from(path):
 
 
 def _clone_hero_base(ch_dir, ffmpeg_path, cp_with_five, rs, a, b, to_cp, log, c=0.0, steady_cp=None,
-                     drums=None):
+                     drums=None, source="Rocksmith"):
     base, _ = _convert(ch_dir, ffmpeg_path, False, drums)
     base = dict(base)
     manifest = _manifest(base)
@@ -1431,7 +1478,7 @@ def _clone_hero_base(ch_dir, ffmpeg_path, cp_with_five, rs, a, b, to_cp, log, c=
                     cp_arr, separators=(",", ":")).encode("utf-8")
                 log(f"tones    : {arr_id}: Rocksmith tones kept on the Clone Hero part")
             data = json.loads(rs[arr["file"]].decode("utf-8"))
-            arr = dict(arr, id=f"{arr_id}_rocksmith", name=f"{arr['name']} (Rocksmith)")
+            arr = dict(arr, id=f"{arr_id}_rocksmith", name=f"{arr['name']} ({source})")
             data["name"] = arr["name"]
             arr_id = arr["id"]
         _move(data, to_cp, grow)
@@ -1453,3 +1500,145 @@ def _clone_hero_base(ch_dir, ffmpeg_path, cp_with_five, rs, a, b, to_cp, log, c=
     base["manifest.yaml"] = _dump_manifest(manifest)
     log("added    : Rocksmith parts " + (", ".join(added) if added else "none"))
     return base
+
+
+# ------------------------------------------------- Guitar Pro, MIDI, sheet music
+SCORE_AGREES = 0.72         # right songs measured 0.74 to 0.99, wrong ones 0.29 to 0.68
+
+
+def chart_places(ch_dir):
+    """(onsets of every chart part in quarter notes, quarter notes to seconds)."""
+    from clonepack import chart as chart_reader, ini as ini_reader, mid as mid_reader
+    find = {name.lower(): os.path.join(ch_dir, name) for name in os.listdir(ch_dir)}
+    ini = ini_reader.parse(find["song.ini"]) if "song.ini" in find else {}
+    yes = lambda key: str(ini.get(key, "")).lower() in ("true", "1", "yes", "on")
+    data = None
+    if "notes.mid" in find:
+        try:
+            data = mid_reader.parse(find["notes.mid"],
+                                    five_lane=yes("five_lane_drums") and not yes("pro_drums"))
+        except Exception:
+            if "notes.chart" not in find:
+                raise
+    if data is None:
+        data = chart_reader.parse(find["notes.chart"])
+    try:
+        delay = float(ini.get("delay", 0) or 0) / 1000.0
+    except ValueError:
+        delay = 0.0
+    beat_map, unit = data["timemap"], data["resolution"]
+    last = max([e["time"] for group in (*data["parts"].values(), *data.get("pro", {}).values(),
+                                        data["drums_by_diff"], data["keys"])
+                for events in group.values() for e in events] + data["beats"] + [0.0])
+    steps = [0.0]
+    while steps[-1] < last + 60:
+        steps.append(beat_map.seconds(len(steps) * unit / 4))
+    steps, count = np.array(steps), np.arange(len(steps)) / 4.0
+    hardest = lambda group: [np.interp(sorted({e["time"] for e in group[max(group)]}), steps, count)] \
+        if group else []
+    parts, pro = data["parts"], data.get("pro", {})
+    chart = {"guitar": hardest(parts.get("lead")) + hardest(parts.get("rhythm"))
+             + hardest(pro.get("pro_guitar")),
+             "bass": hardest(parts.get("bass")) + hardest(pro.get("pro_bass")),
+             "drums": hardest(data["drums_by_diff"]),
+             "keys": hardest(data["keys"]) + hardest(parts.get("keys_five"))}
+    slow = (steps[1] - steps[0]) * 4    # before the first beat
+    return chart, lambda q: (float(np.interp(q, count, steps)) if q >= 0 else q * slow) + delay
+
+
+def score_times(score, place, seconds):
+    """(when, ends) for scores.arrangements()."""
+    speed, shifts, _agreement = place
+    begins = [speed * q + shift for (_n, q), shift in zip(score.played, shifts)]
+    number, q = score.played[-1]
+    edge, ends = speed * (q + score.bars[number].length) + shifts[-1] + 4, []
+    for begin, shift in zip(reversed(begins), reversed(shifts)):
+        ends.append((edge - shift) / speed)
+        edge = min(edge, begin)
+    ends.reverse()
+    return (lambda q, bar: seconds(speed * q + shifts[bar])), ends
+
+
+def best_score_version(score, ch_dirs, log):
+    """(folder, place, seconds) of the Clone Hero version the score fits best."""
+    import scores
+    best = None
+    for ch_dir in ch_dirs:
+        try:
+            chart, seconds = chart_places(ch_dir)
+            place = scores.place_on_chart(score, chart)
+        except Exception as exc:
+            log(f"versions : {ch_dir}: skipped, could not be read ({exc})")
+            continue
+        agreement = place[2] if place else 0.0
+        if len(ch_dirs) > 1:
+            log(f"versions : {ch_dir}: {agreement * 100:.0f}% agreement")
+        # Drums are what is wanted from this side.
+        key = bool(chart["drums"]) and agreement >= SCORE_AGREES, round(agreement, 2), len(chart["drums"] or ())
+        if best is None or key > best[0]:
+            best = key, ch_dir, place, seconds
+    if best is None:
+        raise RuntimeError("None of the Clone Hero versions of this song could be read.")
+    return best[1:]
+
+
+def merge_score(score, ch_dirs, output_path, ffmpeg_path, log, nudge_ms=0.0, include_vocals=True,
+                drums=None, even=True, title_note=""):
+    """The Clone Hero song and its recording, with the parts of a Guitar Pro, MIDI
+    or MusicXML file added. Returns the path actually written."""
+    import scores
+    from clonepack import ch2fp
+    ch_dir, place, seconds = best_score_version(score, ch_dirs, log)
+    sure = bool(place) and place[2] >= SCORE_AGREES
+    if not place:
+        place = 1.0, [0.0] * len(score.played), 0.0
+    moves = sum(a != b for a, b in zip(place[1], place[1][1:]))
+    log(f"align    : {score.kind} bars placed on the chart; {place[2] * 100:.0f}% agreement, "
+        f"{moves} place{'' if moves == 1 else 's'} where the bars differ"
+        + ("" if sure else ". TIMING CHECK RECOMMENDED"))
+    if not sure:
+        base, ext = os.path.splitext(output_path)
+        output_path = base + " - Check timing" + ext
+    try:
+        files, _lines = _convert(ch_dir, ffmpeg_path, False, drums)
+    except ch2fp.NothingToPlay:         # only five-button parts: keep the recording
+        files, _lines = _convert(ch_dir, ffmpeg_path, True, drums)
+        manifest = _manifest(files)
+        for entry in manifest["arrangements"]:
+            files.pop(entry.get("file"), None)
+        manifest["arrangements"] = []
+        files["manifest.yaml"] = _dump_manifest(manifest)
+    files = dict(files)
+    manifest = _manifest(files)
+    when, ends = score_times(score, place, seconds)
+    nudge = (nudge_ms or 0.0) / 1000.0          # "higher" makes the Clone Hero notes later
+    beats = json.loads(files["song_timeline.json"].decode("utf-8")).get("beats") or []
+    have = {x["id"] for x in manifest["arrangements"]}
+    added = []
+    for entry, arr in scores.arrangements(score, lambda q, bar: when(q, bar) - nudge, ends, beats):
+        if entry["id"] in have:
+            entry["id"] += "_score"
+            entry["name"] = arr["name"] = f"{entry['name']} ({score.kind})"
+            entry["file"] = f"arrangements/{entry['id']}.json"
+        files[entry["file"]] = json.dumps(arr, separators=(",", ":")).encode("utf-8")
+        manifest["arrangements"].append(entry)
+        added.append(entry["name"])
+    if not added:
+        raise RuntimeError(f"No notes in the {score.kind} file could be placed on this song.")
+    if not include_vocals:
+        _drop_vocals(files, manifest)
+    _order_arrangements(manifest)
+    _add_details(manifest, manifest.get("x_clonehero_ini") or {}, {})
+    for stem in manifest.get("stems", []):
+        stem["default"] = "on"          # see _add_separate_tracks
+    manifest["x_clonehero_base"] = True
+    manifest["x_score_parts_added"] = {"from": score.kind, "parts": added,
+                                       "agreement": round(place[2], 3)}
+    files["manifest.yaml"] = _dump_manifest(manifest)
+    if even:
+        _log_loudness(_even_loudness(files, ffmpeg_path), log)
+    _note_in_title(files, title_note)
+    _write_zip(output_path, files)
+    log(f"added    : {score.kind} parts " + ", ".join(added))
+    log(f"result   : Clone Hero base with the {score.kind} parts added")
+    return output_path

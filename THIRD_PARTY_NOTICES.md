@@ -17,6 +17,15 @@ SongMerge no longer uses or contains CH2FeedPak. Its Clone Hero reading and
 writing is done by `clonepack-main/` (written from scratch for this project from
 the public Clone Hero formats) and `songmerge_core.py`.
 
+## PyGuitarPro
+
+[PyGuitarPro](https://github.com/Perlence/PyGuitarPro) reads Guitar Pro 3, 4 and
+5 files. It is used unmodified under the GNU Lesser General Public License,
+version 3; the licence is in `licenses/PyGuitarPro-LICENSE.txt` and in the
+packaged app. SongMerge's own source is public, so a build can be made with
+another version of it. Guitar Pro 6 to 8, MIDI and MusicXML files are read by
+SongMerge's own `scores.py`.
+
 ## FFmpeg
 
 The application invokes FFmpeg for audio conversion and loudness

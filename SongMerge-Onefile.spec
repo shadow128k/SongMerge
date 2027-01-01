@@ -11,6 +11,8 @@ datas = [
     ('assets', 'assets'),
     ('USER_GUIDE.md', '.'),
     ('tools/ffmpeg-LICENSE.txt', 'licenses/ffmpeg'),
+    ('licenses/PyGuitarPro-LICENSE.txt', 'licenses/PyGuitarPro'),
+    ('licenses/GPL-3.0.txt', 'licenses/PyGuitarPro'),
     ('tools/vgmstream/COPYING', 'tools/vgmstream'),
     ('tools/vgmstream/README.md', 'tools/vgmstream'),
     ('tools/vgmstream/USAGE.md', 'tools/vgmstream'),
@@ -33,6 +35,7 @@ for package in [
     'yaml',
     'construct',
     'cryptography',
+    'guitarpro',
 ]:
     tmp_ret = collect_all(package)
     datas += tmp_ret[0]

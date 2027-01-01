@@ -11,3 +11,5 @@ pyinstaller-hooks-contrib==2026.10
 pywin32-ctypes==0.2.3
 PyYAML==6.0.3
 setuptools==84.2.1
+attrs==26.2.0
+PyGuitarPro==0.11
