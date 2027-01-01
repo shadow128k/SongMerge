@@ -1326,15 +1326,14 @@ def _even_loudness(files, ffmpeg_path):
 
 def standalone(ch_dir, output_path, ffmpeg_path, log, drums=None, even=True, include_vocals=True,
                title_note=""):
-    """A FeedPak from a song with Pro Guitar or Pro Bass and no Rocksmith version.
+    """A FeedPak from a Clone Hero song alone, with the parts it has.
     Returns a remark for the user, or ""."""
     from clonepack import ch2fp
     try:
         files, lines = _convert(ch_dir, ffmpeg_path, False, drums)
     except ch2fp.NothingToPlay:
-        files, lines = {}, []
-    if not any("pro_guitar" in s or "pro_bass" in s for s in lines):
-        raise RuntimeError("It has no Pro Guitar or Pro Bass part, so it needs a Rocksmith version.")
+        raise RuntimeError("It has no drums, Pro Keys, Pro Guitar or Pro Bass, so there is "
+                           "nothing to play without its Rocksmith version.") from None
     for line in lines:
         log(line)
     files = dict(files)
@@ -1352,18 +1351,33 @@ def standalone(ch_dir, output_path, ffmpeg_path, log, drums=None, even=True, inc
     _note_in_title(files, title_note)
     _write_zip(output_path, files)
     how = set((manifest.get("x_pro_tuning") or {}).values())
-    log("result   : made without Rocksmith")
+    log("result   : made from the Clone Hero song only")
     return ("Tuning not given by the chart: standard tuning used" if "assumed" in how else
             "Tuning not given by the chart: Drop D worked out from the chords"
             if "worked out" in how else "")
 
 
-def made_without_rocksmith(path):
+def rocksmith_only(source, output_path, log, title_note=""):
+    """The converted Rocksmith song as it is, marked as having no other parts."""
+    files = _read_zip(source)
+    manifest = _manifest(files)
+    _order_arrangements(manifest)
+    manifest["x_rocksmith_only"] = True
+    files["manifest.yaml"] = _dump_manifest(manifest)
+    _note_in_title(files, title_note)
+    _write_zip(output_path, files)
+    log("result   : made from the Rocksmith song only")
+
+
+def made_from(path):
+    """Which single side a finished song was made from, or "both"."""
     try:
         with zipfile.ZipFile(path) as zf:
-            return b"x_no_rocksmith: true" in zf.read("manifest.yaml")
+            manifest = zf.read("manifest.yaml")
     except (OSError, KeyError, zipfile.BadZipFile):
-        return False
+        return "both"
+    return ("clone_hero" if b"x_no_rocksmith: true" in manifest else
+            "rocksmith" if b"x_rocksmith_only: true" in manifest else "both")
 
 
 def _clone_hero_base(ch_dir, ffmpeg_path, cp_with_five, rs, a, b, to_cp, log, c=0.0, steady_cp=None,

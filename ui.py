@@ -14,11 +14,11 @@ import numpy as np
 
 import backend
 
-VERSION = "v0.4.2"
+VERSION = "v0.4.3"
 
 BG, PANEL, FIELD, RAISED, HOVER = "#15181E", "#1D2129", "#12151A", "#2C323D", "#3A4250"
 TEXT, SOFT, FAINT, EDGE = "#ECEFF4", "#C3CAD6", "#9AA3B2", "#5B6576"
-ACCENT, ACCENT_HOVER, GOOD = "#F2B84B", "#FFD078", "#7FD6A0"
+ACCENT, ACCENT_HOVER, GOOD = "#F5892B", "#FFA95C", "#7FD6A0"
 LANES = ("#E5484D", "#F2C94C", "#4C8DF6", "#3FB96B")
 STRINGS = ("#E5484D", "#F2C94C", "#4C8DF6", "#F08A3C", "#3FB96B", "#A97BE8")
 
@@ -163,37 +163,21 @@ def tickbox(parent, text, on):
     return variable
 
 
-# What the user picks, and what it is called in backend.py.
-ALREADY_MADE = {"Skip it": "skip", "Replace it": "replace", "Keep both": "keep",
-                "Archive the old one": "archive"}
+def only_one(boxes):
+    """Ticking one of these boxes unticks the others; none need be ticked."""
+    def ticked(chosen):
+        if chosen.get():
+            for box in boxes:
+                if box is not chosen:
+                    box.set(False)
+    for box in boxes:
+        box.trace_add("write", lambda *_about, chosen=box: ticked(chosen))
 
 
-def dropdown(parent, choices):
-    """A list to pick one thing from; the first is picked to begin with."""
-    variable = tk.StringVar(root, value=choices[0])
-    font = font_of(15)
-    width, height = max(map(font.measure, choices)) + px(56), px(34)
-    plain, over = (rounded(width, height, px(6), fill, parent["bg"]) for fill in (RAISED, HOVER))
-    for picture in (plain, over):       # the arrow
-        for row in range(px(5)):
-            left = width - px(24) + row
-            picture.put(SOFT, to=(left, height // 2 - px(2) + row,
-                                  left + 2 * (px(5) - row), height // 2 - px(2) + row + 1))
-    button = tk.Menubutton(parent, image=plain, compound="center", font=font, fg=TEXT,
-                           activeforeground=TEXT, bg=parent["bg"], activebackground=parent["bg"],
-                           bd=0, relief="flat", padx=0, pady=0, cursor="hand2", takefocus=True,
-                           highlightthickness=px(1), highlightbackground=parent["bg"],
-                           highlightcolor=ACCENT, indicatoron=False, textvariable=variable)
-    menu = tk.Menu(button, tearoff=False, font=font, bg=RAISED, fg=TEXT, activebackground=ACCENT,
-                   activeforeground=BG, selectcolor=ACCENT, bd=0, activeborderwidth=px(3))
-    for choice in choices:
-        menu.add_radiobutton(label=choice, variable=variable, value=choice)
-    button.config(menu=menu)
-    button.pictures = plain, over
-    button.bind("<Enter>", lambda _e: button.config(image=over))
-    button.bind("<Leave>", lambda _e: button.config(image=plain))
-    button.pack(anchor="w")
-    return variable
+def already_made():
+    """What to do with a song that is there already, as backend.py calls it."""
+    return ("replace" if replace_var.get() else "keep" if keep_both_var.get()
+            else "archive" if archive_var.get() else "skip")
 
 
 def setup_dropzone(entry_widget):
@@ -357,18 +341,21 @@ def start_conversion():
     ch_path = ch_entry.get().strip('"').strip("'")
     out_path = out_entry.get().strip('"').strip("'")
 
-    if not rs_paths and not without_rocksmith_var.get():
-        messagebox.showerror("SongMerge", "Please choose your Rocksmith songs or folder.\n\n"
-                             "To make Pro Guitar songs on their own, leave it empty and tick "
-                             "\"Songs without Rocksmith\".")
+    if not rs_paths and not ch_path:
+        messagebox.showerror("SongMerge", "Please choose your songs first.")
         return
     missing = [path for path in rs_paths if not os.path.exists(path)]
     if missing:
         messagebox.showerror("SongMerge", "This Rocksmith song or folder was not found:\n" + "\n".join(missing))
         return
-    if not ch_path or not os.path.isdir(ch_path):
-        messagebox.showerror("SongMerge", "Please choose your Clone Hero, Rock Band or Guitar Hero folder.")
+    if ch_path and not os.path.exists(ch_path):
+        messagebox.showerror("SongMerge", "This Clone Hero, Rock Band or Guitar Hero song or folder "
+                             "was not found:\n" + ch_path)
         return
+    if os.path.isfile(ch_path):
+        ch_path = ch_song(ch_path)
+        if not ch_path:
+            return
 
     if not out_path:
         out_path = os.path.join(os.path.expanduser("~"), "Documents", "SongMerge", "Output")
@@ -382,10 +369,8 @@ def start_conversion():
         messagebox.showerror("SongMerge", str(exc))
         return
 
-    # One chosen song and one chosen song folder are a pair, whatever their names.
-    one_pair = (len(rs_paths) == 1 and os.path.isfile(rs_paths[0]) and any(
-        os.path.isfile(os.path.join(ch_path, name)) for name in ("notes.mid", "notes.chart")))
-    batch_mode = len(rs_paths) > 1 or (batch_mode_var.get() and not one_pair)
+    if not (rs_paths and ch_path) and not agree_to_one_side(rs_paths or [ch_path], bool(rs_paths)):
+        return
 
     config = {
         "rs_paths": rs_paths,
@@ -396,12 +381,9 @@ def start_conversion():
         "advanced_hihats": advanced_hihats_var.get(),
         "crash_correction": crash_correction_var.get(),
         "flams": flams_var.get(),
-        "already_made": ALREADY_MADE[already_made_var.get()],
+        "already_made": already_made(),
         "manual_offset_ms": manual_offset_ms,
         "nudge_ms": nudge_ms,
-        "batch_mode": batch_mode or not rs_paths,
-        # With hand-picked Rocksmith files the rest of the library is not wanted.
-        "without_rocksmith": without_rocksmith_var.get() and all(map(os.path.isdir, rs_paths)),
         "match_resolver": resolve_match_dialog,
         "song_done": lambda *about: root.after(0, song_finished, *about),
         "stop": stop_wanted,
@@ -590,6 +572,65 @@ def browse_rs_folder():
     rs_entry.delete(0, tk.END)
     rs_entry.insert(0, path)
 
+
+def ch_song(path):
+    """The song a chosen file belongs to; says so if it is not one."""
+    song = backend.song_from_file(path)
+    if not song:
+        messagebox.showerror("SongMerge", "SongMerge cannot use this file:\n" + path + "\n\n"
+                             "For Clone Hero, choose the notes.mid or notes.chart file in the song's "
+                             "folder. If the song is in a zip file, unzip it first.")
+    return song
+
+
+def browse_ch_song():
+    path = filedialog.askopenfilename(
+        title="Choose a Clone Hero, Rock Band or Guitar Hero song",
+        filetypes=[("All files", "*.*"), ("Clone Hero songs", "notes.mid notes.chart")])
+    song = path and ch_song(os.path.normpath(path))
+    if song:
+        ch_entry.delete(0, tk.END)
+        ch_entry.insert(0, song)
+
+
+def agree_to_one_side(paths, rocksmith):
+    """Say what one side alone will give; True to go ahead."""
+    one = len(paths) == 1 and (os.path.isfile(paths[0]) or not rocksmith and any(
+        os.path.isfile(os.path.join(paths[0], name)) for name in ("notes.mid", "notes.chart")))
+    title = "Only one song file is selected" if one else "Songs are only selected on one side"
+    told = ("SongMerge will try to make a feedBack song from this file on its own. It will only "
+            "have the parts that are in this file." if one else
+            "SongMerge will try to make a feedBack song from each one on its own. They will only "
+            "have the parts that are in their own files. A big folder can take a long time.")
+    answer = []
+    dialog = tk.Toplevel(root, bg=BG)
+    dialog.withdraw()
+    dialog.title("SongMerge")
+    dialog.transient(root)
+    dialog.resizable(False, False)
+    words(dialog, title, 21, True).pack(anchor="w", padx=px(28), pady=(px(24), px(10)))
+    words(dialog, told, 16, colour=SOFT, wraplength=px(460), justify="left").pack(anchor="w", padx=px(28))
+    buttons = tk.Frame(dialog, bg=BG)
+    buttons.pack(fill="x", padx=px(28), pady=px(24))
+
+    def go():
+        answer.append(True)
+        dialog.destroy()
+
+    yes = Button(buttons, "Make song" if one else "Make songs", go, main=True)
+    yes.pack(side="right")
+    Button(buttons, "Cancel", dialog.destroy).pack(side="right", padx=px(10))
+    dialog.bind("<Escape>", lambda _e: dialog.destroy())
+    dialog.update_idletasks()
+    dialog.geometry(f"+{root.winfo_rootx() + (root.winfo_width() - dialog.winfo_reqwidth()) // 2}"
+                    f"+{root.winfo_rooty() + (root.winfo_height() - dialog.winfo_reqheight()) // 3}")
+    dialog.deiconify()
+    dialog.grab_set()
+    yes.focus_set()
+    dialog.wait_window()
+    return bool(answer)
+
+
 def browse_folder_into(entry):
     path = filedialog.askdirectory()
     if path:
@@ -666,8 +707,8 @@ root.resizable(False, False)
 ICONS = [tk.PhotoImage(master=root, file=resource("assets", f"logo-{size}.png"))
          for size in (256, 64, 48, 32, 24, 16)]
 root.iconphoto(True, *ICONS)
-BOX_OFF = rounded(px(18), px(18), px(4), FIELD, BG, border=EDGE)
-BOX_ON = _tick(rounded(px(18), px(18), px(4), ACCENT, BG), BG)
+BOX_OFF = rounded(px(18), px(18), px(4), FIELD, PANEL, border=EDGE)
+BOX_ON = _tick(rounded(px(18), px(18), px(4), ACCENT, PANEL), BG)
 
 header = tk.Frame(root, bg=BG)
 header.pack(fill="x", padx=px(32), pady=(px(20), px(18)))
@@ -711,7 +752,8 @@ strings, rs_entry = source(rs_panel, "Rocksmith songs",
 for number, colour in enumerate(STRINGS):
     strings.create_line(px(2), px(5 + 6 * number), px(118), px(5 + 6 * number), fill=colour, width=px(3))
 notes, ch_entry = source(ch_panel, "Clone Hero, Rock Band or Guitar Hero",
-                         [("Choose folder", lambda: browse_folder_into(ch_entry))])
+                         [("Choose song", lambda: browse_ch_song()),
+                          ("Choose folder", lambda: browse_folder_into(ch_entry))])
 for number, colour in enumerate(LANES):
     left, top = px(30 * number), px(4 if number % 2 == 0 else 18)
     notes.create_rectangle(left, top, left + px(24), top + px(12), fill=colour, outline="")
@@ -725,27 +767,28 @@ out_entry = Field(out_panel.inside, os.path.join(os.path.expanduser("~"), "Docum
 out_entry.pack(side="left", fill="x", expand=True, padx=px(14))
 
 options = tk.Frame(ready, bg=BG)
-options.pack(fill="x", padx=px(4))
+options.pack(fill="x")
 options.columnconfigure((0, 1, 2), weight=1, uniform="option")
-song_column, file_column, drum_column = (tk.Frame(options, bg=BG) for _ in range(3))
-for number, column in enumerate((song_column, file_column, drum_column)):
-    column.grid(row=0, column=number, sticky="nsew")
-words(song_column, "Song", 16, True).pack(anchor="w", pady=(0, px(4)))
+option_panels = [Panel(options, padx=20, pady=14) for _ in range(3)]
+for number, panel in enumerate(option_panels):
+    panel.grid(row=0, column=number, sticky="nsew", padx=((0, px(10)), px(5), (px(10), 0))[number])
+song_column, file_column, drum_column = (panel.inside for panel in option_panels)
+words(song_column, "Songs", 16, True).pack(anchor="w", pady=(0, px(4)))
 normalize_audio_var = tickbox(song_column, "Loudness normalisation", True)
 include_vocals_var = tickbox(song_column, "Vocal sheet music", True)
-words(file_column, "Files", 16, True).pack(anchor="w", pady=(0, px(4)))
-batch_mode_var = tickbox(file_column, "Merge all matching songs", True)
-without_rocksmith_var = tickbox(file_column, "Songs without Rocksmith", False)
-words(file_column, "If a song is already made").pack(anchor="w", pady=(px(6), px(4)))
-already_made_var = dropdown(file_column, list(ALREADY_MADE))
+words(file_column, "Duplicate songs", 16, True).pack(anchor="w", pady=(0, px(4)))
+replace_var = tickbox(file_column, "Replace duplicates", False)
+keep_both_var = tickbox(file_column, "Keep both versions", False)
+archive_var = tickbox(file_column, "Archive duplicates", False)
+only_one((replace_var, keep_both_var, archive_var))
 # Extras from the animated drummer, still being tried out.
-drum_title = tk.Frame(drum_column, bg=BG)
+drum_title = tk.Frame(drum_column, bg=PANEL)
 drum_title.pack(anchor="w", pady=(0, px(4)))
 words(drum_title, "Pro Drums", 16, True).pack(side="left")
 beta_size = font_of(12, True).measure("BETA") + px(16), px(20)
-BETA = rounded(*beta_size, px(4), ACCENT, BG)
+BETA = rounded(*beta_size, px(4), ACCENT, PANEL)
 tk.Label(drum_title, text="BETA", image=BETA, compound="center", font=font_of(12, True),
-         fg=BG, bg=BG, bd=0).pack(side="left", padx=px(8))
+         fg=BG, bg=PANEL, bd=0).pack(side="left", padx=px(8))
 advanced_hihats_var = tickbox(drum_column, "Open hi-hat detection", True)
 crash_correction_var = tickbox(drum_column, "Crash correction", False)
 flams_var = tickbox(drum_column, "Flams", False)
