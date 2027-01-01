@@ -789,7 +789,7 @@ beta_size = font_of(12, True).measure("BETA") + px(16), px(20)
 BETA = rounded(*beta_size, px(4), ACCENT, PANEL)
 tk.Label(drum_title, text="BETA", image=BETA, compound="center", font=font_of(12, True),
          fg=BG, bg=PANEL, bd=0).pack(side="left", padx=px(8))
-advanced_hihats_var = tickbox(drum_column, "Open hi-hat detection", True)
+advanced_hihats_var = tickbox(drum_column, "Open hi-hat detection", False)
 crash_correction_var = tickbox(drum_column, "Crash correction", False)
 flams_var = tickbox(drum_column, "Flams", False)
 
